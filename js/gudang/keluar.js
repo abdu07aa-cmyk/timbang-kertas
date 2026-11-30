@@ -4,7 +4,7 @@ const sb = window.sbG, GP = window.GP;
 const NS = GP.mods.keluar = {};
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => Number(n || 0).toLocaleString('id-ID');
-let items = [], histRows = [];
+let items = [], histRows = [], sampahRows = [];
 NS.mount = async function(host){
   host.innerHTML = '<div class="gm-klr"><div class="card"><div class="card-title">📤 Barang Keluar</div>' +
     '<label>No PI</label><select id="klrPi"><option value="">-- Pilih No PI --</option></select>' +
@@ -14,11 +14,11 @@ NS.mount = async function(host){
     '<label>Keterangan / Tujuan</label><input id="klrKet" placeholder="mis. kirim ke customer, sample, dll">' +
     '<div id="klrBanner"></div><button class="btn-primary" id="klrSave" style="margin-top:12px">Simpan Barang Keluar</button><div id="klrMsg" style="margin-top:8px;font-size:13px"></div></div>' +
     '<div class="card"><div class="card-title">📋 Histori Barang Keluar</div>' +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input type="date" id="klrF1" style="flex:1;min-width:140px"><input type="date" id="klrF2" style="flex:1;min-width:140px"><button id="klrCsv" style="background:#10b981;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">📎 Export</button></div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input type="date" id="klrF1" style="flex:1;min-width:140px"><input type="date" id="klrF2" style="flex:1;min-width:140px"><button id="klrCsv" style="background:#10b981;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">📎 Export</button><button id="klrSampah" style="background:#64748b;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">♻️ Pulihkan yang terhapus</button></div>' +
     '<div id="klrList" style="overflow-x:auto"></div></div></div>';
   { const t = new Date(), iso = t.toISOString().split('T')[0]; document.getElementById('klrF1').value = iso.slice(0, 8) + '01'; document.getElementById('klrF2').value = iso; }
   document.getElementById('klrF1').onchange = document.getElementById('klrF2').onchange = () => loadHist();
-  document.getElementById('klrCsv').onclick = exportCsv;
+  document.getElementById('klrCsv').onclick = exportCsv; document.getElementById('klrSampah').onclick = () => NS.sampah();
   document.getElementById('klrTgl').value = new Date().toISOString().split('T')[0];
   document.getElementById('klrPi').onchange = async () => { await loadItems(); await loadHist(); };
   document.getElementById('klrItem').onchange = () => { showInfo(); loadHist(); cekBanner(); };
@@ -128,10 +128,36 @@ NS.editar = async function(id){
   await loadItems(); await loadHist();
 };
 NS.hapus = async function(id){
-  if (!confirm('Hapus catatan barang keluar ini? Stok akan bertambah kembali.')) return;
+  const { data: r } = await sb.from('barang_keluar').select('*').eq('id', id).single();
+  if (!r) { alert('Data sudah tidak ada.'); await loadHist(); return; }
+  const d = items.find(x => x.id === r.detail_id) || {};
+  if (!confirm(`HAPUS catatan barang keluar ini?\n\n${d.brand || ''} ${d.jenis || ''}\n${fmt(r.qty)} pcs · ${r.tanggal}\n${r.keterangan || '-'}\n\nStok akan bertambah kembali. (Bisa dipulihkan lewat tombol "Pulihkan yang terhapus".)`)) return;
   const { error } = await sb.from('barang_keluar').delete().eq('id', id);
   if (error) { alert('❌ ' + error.message); return; }
-  GP.log('HAPUS BARANG KELUAR', '#' + id);
+  GP.log('HAPUS BARANG KELUAR', `#${id} · ${d.brand || ''} ${d.jenis || ''} · ${r.qty} pcs · ${r.tanggal} · ${r.keterangan || '-'} |${JSON.stringify(r)}`);
   await loadItems(); await loadHist();
+};
+NS.sampah = async function(){
+  const el = document.getElementById('klrList');
+  const { data, error } = await GP.tsb.from('log_aktivitas_timbang').select('id,waktu,detail').eq('aksi', 'HAPUS BARANG KELUAR').order('id', { ascending: false }).limit(150);
+  if (error) { alert('❌ ' + error.message); return; }
+  const ada = new Set((await sb.from('barang_keluar').select('id').limit(100000)).data.map(x => x.id));
+  sampahRows = [];
+  (data || []).forEach(l => { const i = String(l.detail || '').indexOf('|{'); if (i < 0) return; try { const r = JSON.parse(l.detail.slice(i + 1)); if (!ada.has(r.id)) sampahRows.push({ log: l, r, info: l.detail.slice(0, i) }); } catch (e) {} });
+  el.innerHTML = '<div style="margin-bottom:8px"><b>♻️ Barang keluar yang terhapus</b> (dari log) <button class="b" onclick="GP.mods.keluar.tutupSampah()" style="margin-left:8px">Tutup</button></div>' +
+    (sampahRows.length ? '<table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left">Dihapus</th><th style="text-align:left">Barang</th><th>Qty</th><th></th></tr></thead><tbody>' +
+      sampahRows.map((x, i) => `<tr><td style="padding:6px;border-bottom:1px solid #e2e8f0;font-size:12px">${esc(String(x.log.waktu || '').slice(0, 16).replace('T', ' '))}</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;font-size:12px">${esc(x.info)}</td><td style="padding:6px;border-bottom:1px solid #e2e8f0;text-align:center">${fmt(x.r.qty)}</td><td style="padding:6px;border-bottom:1px solid #e2e8f0"><button onclick="GP.mods.keluar.pulihkan(${i})">↩ Pulihkan</button></td></tr>`).join('') + '</tbody></table>'
+      : '<div style="padding:10px;color:#64748b">Tidak ada data terhapus yang bisa dipulihkan dari log. (Hanya penghapusan setelah pembaruan ini yang menyimpan isinya.)</div>');
+};
+NS.tutupSampah = function(){ loadHist(); };
+NS.pulihkan = async function(i){
+  const x = sampahRows[i]; if (!x) return;
+  if (!confirm(`Pulihkan barang keluar ini?\n\n${x.info}\n\nStok akan berkurang lagi.`)) return;
+  const r = x.r; const row = { detail_id: r.detail_id, tanggal: r.tanggal, qty: r.qty, keterangan: r.keterangan, created_by: r.created_by };
+  let ins = await sb.from('barang_keluar').insert([{ ...row, id: r.id }]);
+  if (ins.error) ins = await sb.from('barang_keluar').insert([row]);
+  if (ins.error) { alert('❌ ' + ins.error.message); return; }
+  GP.log('PULIHKAN BARANG KELUAR', x.info);
+  GP.toast('Dipulihkan', 'success'); await loadItems(); await NS.sampah();
 };
 })();
