@@ -284,7 +284,8 @@ const NS = GP.mods.masuk = {};
                 if (!confirm('Yakin ingin menghapus histori ini?')) return;
                 const { error } = await sb.from('barang_masuk').delete().eq('id', id);
                 if (error) { alert('Gagal menghapus: ' + error.message); return; }
-                await addLog('HAPUS HISTORI', `Menghapus histori barang masuk ID ${id}`);
+                await addLog('HAPUS HISTORI', `Menghapus histori barang masuk ID ${id} · ${row.qty} pcs · ${row.tanggal} · ${row.keterangan || '-'} |${JSON.stringify(row)}`);
+                await hapusTrackingTerkait(row);
                 alert('Histori berhasil dihapus');
                 await onItemChange();
                 return;
@@ -351,6 +352,10 @@ const NS = GP.mods.masuk = {};
         }
         
         async function simpanMasuk() {
+            if (simpanBusy) return; simpanBusy = true;
+            try { await simpanMasuk_(); } finally { simpanBusy = false; }
+        }
+        async function simpanMasuk_() {
             const piId = document.getElementById('pi_select').value;
             const itemId = document.getElementById('item_select').value;
             const qtyInputRaw = document.getElementById('qty_masuk').value;
@@ -391,6 +396,8 @@ const NS = GP.mods.masuk = {};
             const noPi = item?.pi_header?.no_pi || '-';
             const itemInfo = `${noPi} - ${item?.brand} - ${item?.jenis}`;
             
+            { const { data: dup } = await sb.from('barang_masuk').select('id').eq('detail_id', parseInt(itemId)).eq('tanggal', tanggal).eq('qty', totalPcs).limit(1);
+              if (dup && dup.length && !confirm('Sudah ada input yang sama (item, tanggal, dan jumlah sama: ' + totalPcs + ' pcs).\n\nTetap simpan lagi? Kalau ini terinput dobel, pilih Batal.')) return; }
             const { error } = await sb.from('barang_masuk').insert([{
                 detail_id: parseInt(itemId),
                 tanggal: tanggal,
@@ -985,6 +992,25 @@ async function editMasuk(id) {
   await onItemChange(); await loadRiwayatSemua();
 }
 
+/* ===== Cegah data tracking yatim saat riwayat Barang Masuk dihapus ===== */
+let simpanBusy = false;
+async function hapusTrackingTerkait(row) {
+  try {
+    if (!row || String(row.keterangan || '').startsWith('Hasil diecut') || String(row.keterangan || '').startsWith('Ambil dari stok pendukung')) return;
+    const { data } = await sb.from('material_inbound').select('*').eq('pi_detail_id', row.detail_id).eq('tanggal_terima', row.tanggal);
+    const cocok = (data || []).filter(m => Number(m.qty_sheet || 0) * Number(m.up_per_sheet || 1) === Number(row.qty) || Number(m.qty_masuk) === Number(row.qty));
+    if (!cocok.length) return;
+    const m = cocok.sort((a, b) => b.id - a.id)[0];
+    if (m.status && m.status !== 'DITERIMA' && !confirm('Barang ini sudah masuk proses Tracking (status ' + m.status + ').\n\nIkut hapus juga data Tracking, QC, dan Diecut-nya?\n\nOK = hapus semua, Batal = biarkan di Tracking.')) return;
+    await sb.from('ng_tracking').delete().eq('material_inbound_id', m.id);
+    await sb.from('qc_inspection').delete().eq('material_inbound_id', m.id);
+    await sb.from('diecut_process').delete().eq('material_inbound_id', m.id);
+    await sb.from('production_send').delete().eq('material_inbound_id', m.id);
+    await sb.from('material_inbound').delete().eq('id', m.id);
+    showToast('Data Tracking terkait ikut dihapus', 'info');
+  } catch (e) { console.warn('hapusTrackingTerkait', e); }
+}
+
 async function init(){ await loadHalaman(); await loadTimbangan(); }
 NS.loadPiList = loadPiList;
 NS.toggleBentukMasuk = toggleBentukMasuk;
@@ -994,6 +1020,7 @@ NS.onItemChange = onItemChange;
 NS.filterHistory = filterHistory;
 NS.hapusHistory = hapusHistory;
 NS.simpanMasuk = simpanMasuk;
+NS.simpanMasuk_ = simpanMasuk_;
 NS.ambilDariStokPendukung = ambilDariStokPendukung;
 NS.exportHistory = exportHistory;
 NS.loadHalaman = loadHalaman;
@@ -1011,6 +1038,7 @@ NS.tutupTerima = tutupTerima;
 NS.simpanTerima = simpanTerima;
 NS.loadRiwayatSemua = loadRiwayatSemua;
 NS.editMasuk = editMasuk;
+NS.hapusTrackingTerkait = hapusTrackingTerkait;
 NS.mount = async function(host){
   host.innerHTML = "<div class=\"gm-masuk\"><div id=\"gpMain\">" + "" + "</div><div id=\"detailModal\" class=\"modal\"><div class=\"modal-content\"><h3 id=\"detailTitle\">\ud83d\udccb Detail Barang Masuk</h3><div id=\"detailContent\"></div><div class=\"modal-footer\"><button class=\"btn-cancel\" onclick=\"GP.mods.masuk.closeModal('detailModal')\">Tutup</button></div></div></div></div>";
   
