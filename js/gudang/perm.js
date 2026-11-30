@@ -791,6 +791,10 @@ const NS = GP.mods.perm = {};
         showToast('Penerimaan barang tercatat', 'success');
         await loadDaftarPermintaan();
     }
+function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')], fs=[...d.querySelectorAll('.fit')]; if(!hs.length) return;
+        const cs=w.getComputedStyle(hs[0]); const avail=hs[0].clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-3;
+        let sc=1; fs.forEach(f=>{ if(f.offsetHeight>avail) sc=Math.min(sc,avail/f.offsetHeight); });
+        if(sc<1) fs.forEach(f=>{ f.style.transformOrigin='top left'; f.style.transform='scale('+sc+')'; f.style.width=(100/sc)+'%'; }); }catch(e){} }
     function cetakBukti(id) {
         const r = allRequests.find(x => x.id === id); if (!r) return;
         const g = grupBukti(r);
@@ -807,7 +811,7 @@ const NS = GP.mods.perm = {};
             return `<tr><td>${i + 1}</td><td style="text-align:left">${esc(x.jenis)}</td><td>${fmt(x.qty_diminta)}</td><td>${fmt(x.approved_qty)}</td><td><b>${fmt(x.qty_diberikan)}</b></td><td style="text-align:left;font-size:9px">${esc(ket)}</td><td class="isi"></td><td class="isi"></td></tr>`;
         }).join('');
         const kecil = g.length > 7 ? ' style="font-size:9px"' : '';
-        const hal = (label, warna) => `<div class="hal"><div class="hd"><div><b class="firma">THE ROLLING PAPER COMPANY</b><br><span class="jdl">BUKTI SERAH TERIMA BARANG KE PRODUKSI</span></div><div class="lbl" style="color:${warna};border-color:${warna};">${label}</div></div>
+        const hal = (label, warna) => `<div class="hal"><div class="fit"><div class="hd"><div><b class="firma">THE ROLLING PAPER COMPANY</b><br><span class="jdl">BUKTI SERAH TERIMA BARANG KE PRODUKSI</span></div><div class="lbl" style="color:${warna};border-color:${warna};">${label}</div></div>
             <div class="nomor">No. ${bstNo(r)} &nbsp;|&nbsp; ${esc(fmtWaktu(r.processed_at))}</div>
             <div class="info"><b>PI:</b> ${esc(r.no_pi)} &nbsp;&nbsp; <b>Brand:</b> ${esc(brands)}</div>${ket ? '<div class="info"><b>Keterangan:</b> ' + esc(ket) + '</div>' : ''}
             <table class="items"${kecil}><thead><tr><th>No</th><th>Barang / Jenis</th><th>Diminta</th><th>Disetujui</th><th>DISERAHKAN</th><th>Keterangan</th><th>Diterima</th><th>NG/Kurang</th></tr></thead><tbody>${baris}</tbody>
@@ -815,16 +819,16 @@ const NS = GP.mods.perm = {};
             <div class="kond">Hitung &amp; cek kondisi saat serah terima, isi kolom <b>Diterima</b> dan <b>NG/Kurang</b>. Jika ada NG atau kekurangan, ajukan di aplikasi menu <b>Return Produksi</b> dengan menyebut <b>${bstNo(r)}</b>.</div>
             <div class="ttd"><div class="tb"><div>Diserahkan (Gudang)</div><div style="height:42px"></div><div class="tl"></div><b>${esc(namaPendek(r.processed_by))}</b></div>
             <div class="tb"><div>Diterima (Leader Produksi)</div><div style="height:42px"></div><div class="tl"></div><b>${esc(namaPendek(diterimaOleh || r.requested_by))}</b>${semuaTerima && diterimaAt ? `<div style="font-size:9px">Konfirmasi di aplikasi ${esc(fmtWaktu(diterimaAt))}</div>` : ''}</div></div>
-            <div class="ft">Dicetak ${new Date().toLocaleString('id-ID')}</div></div>`;
+            <div class="ft">Dicetak ${new Date().toLocaleString('id-ID')}</div></div></div>`;
         const css = `@page{size:A4 portrait;margin:7mm}*{margin:0;padding:0;box-sizing:border-box}body{font-family:Arial,sans-serif;font-size:11px;color:#000}
-            .lembar{width:100%;max-width:196mm;height:283mm;display:flex;flex-direction:column}.hal{flex:1;padding:4mm 2mm;overflow:hidden}.hal+.hal{border-top:1.5px dashed #888}
+            .lembar{width:196mm;height:283mm;display:block;overflow:hidden}.hal{display:block;width:196mm;height:141.5mm;padding:4mm 2mm;overflow:hidden;position:relative}.hal+.hal{border-top:1.5px dashed #888}.fit{width:100%}
             .hd{display:flex;justify-content:space-between;border-bottom:2px solid #1e3a8a;padding-bottom:3px}.firma{font-size:14px;color:#1e3a8a;letter-spacing:1px}.jdl{font-size:11px;font-weight:bold}
             .lbl{font-weight:bold;border:2px solid;padding:2px 8px;border-radius:5px;font-size:10px;height:fit-content}.nomor{background:#f1f5f9;text-align:center;font-weight:bold;padding:2px;margin:4px 0;font-size:10px}
             .info{border:1px solid #999;padding:3px 6px;margin-bottom:4px}table.items{width:100%;border-collapse:collapse}table.items th,table.items td{border:1px solid #999;padding:2px 4px;text-align:center}table.items th{background:#1e3a8a;color:#fff;font-size:9px}table.items td.isi{width:15%}table.items tfoot td{background:#fef9c3}
             .kond{border:1px dashed #666;padding:3px 6px;margin:5px 0;line-height:1.5;font-size:9.5px}.ttd{display:flex;justify-content:space-around;text-align:center;font-size:10px;margin-top:3px}.tb{width:44%}.tl{border-top:1px solid #000;margin-bottom:2px}.ft{margin-top:4px;text-align:center;font-size:8px;color:#555}`;
         const w = window.open('', '_blank'); if (!w) { alert('Pop-up diblokir browser. Izinkan pop-up lalu coba lagi.'); return; }
         w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${bstNo(r)}</title><style>${css}</style></head><body><div class="lembar">${hal('ASLI - arsip Gudang', '#1e3a8a')}${hal('SALINAN - Leader Produksi', '#166534')}</div></body></html>`);
-        w.document.close(); setTimeout(() => w.print(), 300);
+        w.document.close(); setTimeout(() => { fitNota(w); w.print(); }, 300);
         addLog('CETAK BUKTI PRODUKSI', `${bstNo(r)} (${g.length} item) oleh ${currentUserEmail}`);
     }
 
@@ -833,14 +837,15 @@ const NS = GP.mods.perm = {};
     // ===== Barang yang sudah dikeluarkan manual (lewat menu Barang Keluar) tapi permintaannya masih terbuka =====
     const MANUAL_TAG = '[dikirim manual]';
     const bukanManual = k => { k = String(k || ''); return k.startsWith('Permintaan produksi #') || k.startsWith('NG '); };
+    let manualTgl = {};
     async function manualBelumTerhubung(ids) {
         const out = {}; ids = [...new Set(ids)].filter(Boolean); if (!ids.length) return out;
         const [k, p] = await Promise.all([
-            sb.from('barang_keluar').select('detail_id, qty, keterangan').in('detail_id', ids),
+            sb.from('barang_keluar').select('detail_id, qty, keterangan, tanggal').in('detail_id', ids),
             sb.from('permintaan_produksi').select('detail_id, qty_diberikan, catatan').in('detail_id', ids).eq('status', 'SELESAI')
         ]);
         ids.forEach(i => { out[i] = 0; });
-        (k.data || []).filter(x => !bukanManual(x.keterangan)).forEach(x => { out[x.detail_id] += x.qty || 0; });
+        (k.data || []).filter(x => !bukanManual(x.keterangan)).forEach(x => { out[x.detail_id] += x.qty || 0; if (x.tanggal && (!manualTgl[x.detail_id] || x.tanggal > manualTgl[x.detail_id])) manualTgl[x.detail_id] = x.tanggal; });
         (p.data || []).filter(x => String(x.catatan || '').includes(MANUAL_TAG)).forEach(x => { out[x.detail_id] -= x.qty_diberikan || 0; });
         ids.forEach(i => { if (out[i] < 0) out[i] = 0; });
         return out;
@@ -857,13 +862,16 @@ const NS = GP.mods.perm = {};
         if (!['PENDING', 'DISETUJUI'].includes(r.status)) { alert('Permintaan ini sudah berstatus ' + r.status + '.'); await loadDaftarPermintaan(); return; }
         const target = r.status === 'DISETUJUI' ? (r.approved_qty || 0) : (r.qty_diminta || 0);
         const man = (await manualBelumTerhubung([r.detail_id]))[r.detail_id] || 0;
-        const s = prompt(`Tandai SUDAH DIKIRIM MANUAL (stok tidak dipotong lagi)\n\n${r.brand} - ${r.jenis} (PI ${r.no_pi})\nDiminta/disetujui: ${fmt(target)}\nBarang Keluar manual yang tercatat & belum terhubung: ${fmt(man)}\n\nBerapa yang sudah diberikan ke Produksi?`, man > 0 ? Math.min(target, man) : target);
+        const s = prompt(`Tandai SUDAH DIKIRIM MANUAL (stok tidak dipotong lagi)\n\n${r.brand} - ${r.jenis} (PI ${r.no_pi})\nDiminta/disetujui: ${fmt(target)}\nBarang Keluar manual yang tercatat & belum terhubung: ${fmt(man)}\n\nTanggal serah terima otomatis diambil dari Barang Keluar${manualTgl[r.detail_id] ? ' (' + manualTgl[r.detail_id] + ')' : ''}.\n\nBerapa yang sudah diberikan ke Produksi?`, man > 0 ? Math.min(target, man) : target);
         if (s === null) return;
         const qty = parseInt(s);
         if (!qty || qty <= 0) { alert('Jumlah tidak valid!'); return; }
         if (qty > man && !confirm(`Barang Keluar manual hanya mencatat ${fmt(man)} pcs, kurang dari ${fmt(qty)}.\n\nSelisih ${fmt(qty - man)} pcs TIDAK tercatat memotong stok. Sebaiknya tambahkan lewat menu Barang Keluar.\n\nTetap lanjutkan?`)) return;
-        const tglIn = prompt('Tanggal barang diserahkan ke Produksi (YYYY-MM-DD):', new Date().toISOString().split('T')[0]);
-        if (tglIn === null) return;
+        let tglIn = manualTgl[r.detail_id] || '';   // tanggal diambil dari Barang Keluar yang sudah dicatat
+        if (!tglIn) {
+            tglIn = prompt('Tanggal barang diserahkan ke Produksi (YYYY-MM-DD):', new Date().toISOString().split('T')[0]);
+            if (tglIn === null) return;
+        }
         if (!/^\d{4}-\d{2}-\d{2}$/.test(tglIn.trim())) { alert('Format tanggal salah'); return; }
         const sisaP = target - qty; let partial = false;
         if (sisaP > 0) {
@@ -929,6 +937,7 @@ NS.prosesPermintaan = prosesPermintaan;
 NS.grupBukti = grupBukti;
 NS.selesaiAksi = selesaiAksi;
 NS.terimaPermintaan = terimaPermintaan;
+NS.fitNota = fitNota;
 NS.cetakBukti = cetakBukti;
 NS.hapusEditing = hapusEditing;
 NS.manualBelumTerhubung = manualBelumTerhubung;
