@@ -265,6 +265,7 @@ const NS = GP.mods.perm = {};
             }
         }
 
+        try { manualMap = isAdminUser ? await manualBelumTerhubung(allRequests.filter(r => ['PENDING', 'DISETUJUI'].includes(r.status)).map(r => r.detail_id)) : {}; } catch (e) { manualMap = {}; }
         renderDaftar();
         
     }
@@ -316,7 +317,8 @@ const NS = GP.mods.perm = {};
         return '<span class="sub">-</span>';
     }
 
-    function aksiHtml(r) {
+    function aksiHtml(r) { return aksiAsli(r) + manualNote(r); }
+    function aksiAsli(r) {
         const own = r.requested_by === currentUserEmail;
         if (isAdminUser) {
             if (r.status === 'PENDING') {
@@ -704,6 +706,8 @@ const NS = GP.mods.perm = {};
         let stok = 0;
         (m.data || []).filter(x => !String(x.keterangan||'').startsWith('[📄')).forEach(x => stok += x.qty || 0);
         (k.data || []).forEach(x => stok -= x.qty || 0);
+        { const mm = (await manualBelumTerhubung([r.detail_id]))[r.detail_id] || 0;
+          if (mm > 0 && !confirm(`⚠️ PERHATIAN\n\nUntuk item ini sudah ada Barang Keluar MANUAL ${fmt(mm)} pcs yang belum terhubung ke permintaan.\n\nKalau barang itu memang pengiriman untuk permintaan ini, JANGAN diproses lagi (stok akan terpotong dobel). Pilih Batal, lalu klik "Sudah dikirim manual".\n\nOK = tetap Proses (mengeluarkan lagi).`)) return; }
         const def = Math.min(r.approved_qty || 0, Math.max(stok, 0));
         const s = prompt(`Serahkan berapa untuk "${r.brand} - ${r.jenis}" (PI ${r.no_pi})?\n\nDisetujui: ${fmt(r.approved_qty)}\nStok gudang saat ini: ${fmt(stok)}`, def > 0 ? def : r.approved_qty);
         if (s === null) return;
@@ -746,6 +750,7 @@ const NS = GP.mods.perm = {};
 
     // ===== Bukti serah terima ke Produksi (1 bukti = 1 PI, banyak item) + konfirmasi Terima + pengiriman partial =====
     let retMap = {};
+    let manualMap = {};
     const hariKey = iso => { const d = new Date(iso); return d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0'); };
     function grupBukti(r) {
         const k = hariKey(r.processed_at);
@@ -768,7 +773,7 @@ const NS = GP.mods.perm = {};
         const btnTerima = (!r.diterima_at && (own || isAdminUser)) ? `<button class="btn-small btn-proses" onclick="GP.mods.perm.terimaPermintaan(${r.id})">✅ Terima${g.length > 1 ? ' semua (' + belum + ' item)' : ' barang'}</button>` : '';
         return `<div style="white-space:normal;">
             <div class="sub">${bstNo(r)}${g.length > 1 ? ' · ' + g.length + ' item' : ''} · diserahkan ${fmtWaktu(r.processed_at)}${r.processed_by ? ' oleh ' + esc(namaPendek(r.processed_by)) : ''}</div>
-            ${trm}${partTxt}${retTxt}
+            ${trm}${partTxt}${retTxt}${String(r.catatan || '').includes(MANUAL_TAG) ? '<div class="sub" style="color:#475569;">✋ Dikirim manual (tercatat lewat Barang Keluar)</div>' : ''}
             <div style="margin-top:4px;white-space:nowrap;">${btnTerima} <button class="btn-small btn-edit" onclick="GP.mods.perm.cetakBukti(${r.id})">🖨️ Bukti${g.length > 1 ? ' (' + g.length + ' item)' : ''}</button></div></div>`;
     }
     async function terimaPermintaan(id) {
@@ -825,6 +830,65 @@ const NS = GP.mods.perm = {};
 
     function hapusEditing() { return hapusPermintaan(editingId); }
 
+    // ===== Barang yang sudah dikeluarkan manual (lewat menu Barang Keluar) tapi permintaannya masih terbuka =====
+    const MANUAL_TAG = '[dikirim manual]';
+    const bukanManual = k => { k = String(k || ''); return k.startsWith('Permintaan produksi #') || k.startsWith('NG '); };
+    async function manualBelumTerhubung(ids) {
+        const out = {}; ids = [...new Set(ids)].filter(Boolean); if (!ids.length) return out;
+        const [k, p] = await Promise.all([
+            sb.from('barang_keluar').select('detail_id, qty, keterangan').in('detail_id', ids),
+            sb.from('permintaan_produksi').select('detail_id, qty_diberikan, catatan').in('detail_id', ids).eq('status', 'SELESAI')
+        ]);
+        ids.forEach(i => { out[i] = 0; });
+        (k.data || []).filter(x => !bukanManual(x.keterangan)).forEach(x => { out[x.detail_id] += x.qty || 0; });
+        (p.data || []).filter(x => String(x.catatan || '').includes(MANUAL_TAG)).forEach(x => { out[x.detail_id] -= x.qty_diberikan || 0; });
+        ids.forEach(i => { if (out[i] < 0) out[i] = 0; });
+        return out;
+    }
+    function manualNote(r) {
+        if (!isAdminUser || !['PENDING', 'DISETUJUI'].includes(r.status)) return '';
+        const m = manualMap[r.detail_id] || 0;
+        const warn = m > 0 ? `<div class="sub" style="color:#b45309;white-space:normal;margin-top:4px;max-width:260px">⚠️ ${fmt(m)} pcs sudah dikeluarkan manual lewat Barang Keluar. Kalau itu untuk permintaan ini, <b>jangan Proses</b> — klik "Sudah dikirim manual".</div>` : '';
+        return `<div style="margin-top:4px;white-space:nowrap"><button class="btn-small ${m > 0 ? 'btn-proses' : 'btn-buka'}" onclick="GP.mods.perm.kirimManual(${r.id})" title="Tutup permintaan tanpa memotong stok lagi (barang sudah keluar lewat Barang Keluar)">✔ Sudah dikirim manual</button></div>${warn}`;
+    }
+    async function kirimManual(id) {
+        const { data: r } = await sb.from('permintaan_produksi').select('*').eq('id', id).single();
+        if (!r) { alert('Permintaan tidak ditemukan!'); return; }
+        if (!['PENDING', 'DISETUJUI'].includes(r.status)) { alert('Permintaan ini sudah berstatus ' + r.status + '.'); await loadDaftarPermintaan(); return; }
+        const target = r.status === 'DISETUJUI' ? (r.approved_qty || 0) : (r.qty_diminta || 0);
+        const man = (await manualBelumTerhubung([r.detail_id]))[r.detail_id] || 0;
+        const s = prompt(`Tandai SUDAH DIKIRIM MANUAL (stok tidak dipotong lagi)\n\n${r.brand} - ${r.jenis} (PI ${r.no_pi})\nDiminta/disetujui: ${fmt(target)}\nBarang Keluar manual yang tercatat & belum terhubung: ${fmt(man)}\n\nBerapa yang sudah diberikan ke Produksi?`, man > 0 ? Math.min(target, man) : target);
+        if (s === null) return;
+        const qty = parseInt(s);
+        if (!qty || qty <= 0) { alert('Jumlah tidak valid!'); return; }
+        if (qty > man && !confirm(`Barang Keluar manual hanya mencatat ${fmt(man)} pcs, kurang dari ${fmt(qty)}.\n\nSelisih ${fmt(qty - man)} pcs TIDAK tercatat memotong stok. Sebaiknya tambahkan lewat menu Barang Keluar.\n\nTetap lanjutkan?`)) return;
+        const tglIn = prompt('Tanggal barang diserahkan ke Produksi (YYYY-MM-DD):', new Date().toISOString().split('T')[0]);
+        if (tglIn === null) return;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(tglIn.trim())) { alert('Format tanggal salah'); return; }
+        const sisaP = target - qty; let partial = false;
+        if (sisaP > 0) {
+            if (confirm(`Diberikan ${fmt(qty)} dari ${fmt(target)}.\n\nOK = sisa ${fmt(sisaP)} TETAP MENUNGGU (pengiriman berikutnya).\nBatal = tutup permintaan dengan ${fmt(qty)} saja.`)) partial = true;
+            else if (!confirm(`Tutup dengan ${fmt(qty)} saja? Sisa ${fmt(sisaP)} dianggap tidak dikirim.`)) return;
+        }
+        const { data: { user } } = await sb.auth.getUser();
+        const waktu = new Date(tglIn.trim() + 'T12:00:00').toISOString();
+        const patch = { status: 'SELESAI', qty_diberikan: qty, processed_by: user.email, processed_at: waktu,
+            catatan: ((r.catatan ? r.catatan + ' · ' : '') + MANUAL_TAG + ' dicatat Admin ' + tglIn.trim()) };
+        if (r.status === 'PENDING') { patch.approved_qty = r.qty_diminta; patch.approved_by = user.email; patch.approved_at = new Date().toISOString(); }
+        let upd = await sb.from('permintaan_produksi').update({ ...patch, diterima_at: waktu, diterima_oleh: user.email }).eq('id', id).in('status', ['PENDING', 'DISETUJUI']).select();
+        if (upd.error && /diterima/.test(upd.error.message || '')) upd = await sb.from('permintaan_produksi').update(patch).eq('id', id).in('status', ['PENDING', 'DISETUJUI']).select();
+        if (upd.error || !upd.data || !upd.data.length) { alert('Gagal memperbarui permintaan' + (upd.error ? ': ' + upd.error.message : ' (status sudah berubah)')); await loadDaftarPermintaan(); return; }
+        if (partial) {
+            const baru = { pi_id: r.pi_id, detail_id: r.detail_id, no_pi: r.no_pi, brand: r.brand, jenis: r.jenis, qty_diminta: sisaP, approved_qty: sisaP, tanggal_dibutuhkan: r.tanggal_dibutuhkan,
+                catatan: (r.catatan ? r.catatan + ' · ' : '') + `Sisa pengiriman partial dari #${r.id}`, status: 'DISETUJUI', requested_by: r.requested_by, batch_id: r.batch_id, approved_by: r.approved_by || user.email, approved_at: r.approved_at || new Date().toISOString(), parent_id: r.id };
+            let i2 = await sb.from('permintaan_produksi').insert([baru]);
+            if (i2.error && /parent_id/.test(i2.error.message || '')) { delete baru.parent_id; i2 = await sb.from('permintaan_produksi').insert([baru]); }
+            if (i2.error) alert('⚠️ Permintaan ditutup, tetapi sisa ' + fmt(sisaP) + ' gagal dibuat otomatis: ' + i2.error.message + '\nBuat permintaan sisa secara manual.');
+        }
+        addLog('KIRIM MANUAL', `${user.email} menandai permintaan #${id} (${r.brand} - ${r.jenis}, PI ${r.no_pi}) sudah dikirim manual ${qty}${partial ? ' (PARTIAL, sisa ' + sisaP + ')' : ''}`);
+        await loadDaftarPermintaan();
+    }
+
 async function init(){
   currentUserEmail = GP.me.email; isAdminUser = !!GP.me.admin;
   await loadHalaman();
@@ -847,6 +911,7 @@ NS.renderChips = renderChips;
 NS.stokHtml = stokHtml;
 NS.qtyDisetujuiHtml = qtyDisetujuiHtml;
 NS.aksiHtml = aksiHtml;
+NS.aksiAsli = aksiAsli;
 NS.layarHP = layarHP;
 NS.renderCards = renderCards;
 NS.renderDaftar = renderDaftar;
@@ -866,6 +931,9 @@ NS.selesaiAksi = selesaiAksi;
 NS.terimaPermintaan = terimaPermintaan;
 NS.cetakBukti = cetakBukti;
 NS.hapusEditing = hapusEditing;
+NS.manualBelumTerhubung = manualBelumTerhubung;
+NS.manualNote = manualNote;
+NS.kirimManual = kirimManual;
 NS.mount = async function(host){
   host.innerHTML = "<div class=\"gm-perm\"><div id=\"gpMain\">" + "" + "</div>\n<div id=\"editModal\" class=\"modal\">\n    <div class=\"modal-content\">\n        <h3>\u270f\ufe0f Edit Permintaan</h3>\n        <div id=\"editInfo\" class=\"info-text\"></div>\n        <div id=\"editMsg\" style=\"margin-top:8px;\"></div>\n\n        <label id=\"editQtyLabel\" style=\"font-size:13px;display:block;margin-top:8px;\">Jumlah diminta</label>\n        <input type=\"number\" id=\"editQty\" min=\"1\">\n        <div id=\"editBatas\" class=\"info-text\"></div>\n\n        <label style=\"font-size:13px;display:block;margin-top:8px;\">Tanggal dibutuhkan</label>\n        <input type=\"date\" id=\"editTanggal\">\n\n        <label style=\"font-size:13px;display:block;margin-top:8px;\">Catatan</label>\n        <textarea id=\"editCatatan\" placeholder=\"Catatan (opsional)\"></textarea>\n\n        <div class=\"modal-footer\">\n            <button type=\"button\" id=\"btnHapusEdit\" class=\"btn-hapus-modal\" onclick=\"GP.mods.perm.hapusEditing()\">\ud83d\uddd1\ufe0f Hapus</button>\n            <button type=\"button\" class=\"btn-batal-modal\" onclick=\"GP.mods.perm.tutupEdit()\">Batal</button>\n            <button type=\"button\" onclick=\"GP.mods.perm.simpanEdit()\">\ud83d\udcbe Simpan Perubahan</button>\n        </div>\n    </div>\n</div>\n\n</div>";
   
