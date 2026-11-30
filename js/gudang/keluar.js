@@ -12,7 +12,7 @@ NS.mount = async function(host){
     '<div id="klrInfo" style="margin:8px 0;font-size:13px;color:#475569"></div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap"><div style="flex:1;min-width:140px"><label>Tanggal</label><input type="date" id="klrTgl"></div><div style="flex:1;min-width:140px"><label>Jumlah (pcs)</label><input type="number" id="klrQty" min="1"></div></div>' +
     '<label>Keterangan / Tujuan</label><input id="klrKet" placeholder="mis. kirim ke customer, sample, dll">' +
-    '<button class="btn-primary" id="klrSave" style="margin-top:12px">Simpan Barang Keluar</button><div id="klrMsg" style="margin-top:8px;font-size:13px"></div></div>' +
+    '<div id="klrBanner"></div><button class="btn-primary" id="klrSave" style="margin-top:12px">Simpan Barang Keluar</button><div id="klrMsg" style="margin-top:8px;font-size:13px"></div></div>' +
     '<div class="card"><div class="card-title">📋 Histori Barang Keluar</div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input type="date" id="klrF1" style="flex:1;min-width:140px"><input type="date" id="klrF2" style="flex:1;min-width:140px"><button id="klrCsv" style="background:#10b981;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">📎 Export</button></div>' +
     '<div id="klrList" style="overflow-x:auto"></div></div></div>';
@@ -21,7 +21,7 @@ NS.mount = async function(host){
   document.getElementById('klrCsv').onclick = exportCsv;
   document.getElementById('klrTgl').value = new Date().toISOString().split('T')[0];
   document.getElementById('klrPi').onchange = async () => { await loadItems(); await loadHist(); };
-  document.getElementById('klrItem').onchange = () => { showInfo(); loadHist(); };
+  document.getElementById('klrItem').onchange = () => { showInfo(); loadHist(); cekBanner(); };
   document.getElementById('klrSave').onclick = save;
   const { data } = await sb.from('pi_header').select('id,no_pi,tanggal').eq('is_archived', false).order('id', { ascending: false });
   document.getElementById('klrPi').innerHTML += (data || []).map(p => `<option value="${p.id}">${esc(p.no_pi)}</option>`).join('');
@@ -49,6 +49,19 @@ function showInfo(){
   document.getElementById('klrInfo').innerHTML = d ? `Qty PI: <b>${fmt(d.qty_pi)}</b> · Stok gudang saat ini: <b style="color:${d.stok > 0 ? '#15803d' : '#b91c1c'}">${fmt(d.stok)}</b>` : '';
 }
 function msg(t, ok){ const m = document.getElementById('klrMsg'); m.style.color = ok ? '#15803d' : '#b91c1c'; m.textContent = t; }
+async function permAktif(detailId){
+  const r = (await sb.from('permintaan_produksi').select('id,qty_diminta,approved_qty,status,requested_by').eq('detail_id', detailId).in('status', ['PENDING', 'DISETUJUI']).order('id')).data || [];
+  return r;
+}
+const nm = e => String(e || '-').split('@')[0];
+async function cekBanner(){
+  const b = document.getElementById('klrBanner'); if (!b) return;
+  const id = document.getElementById('klrItem').value; if (!id) { b.innerHTML = ''; return; }
+  const r = await permAktif(parseInt(id));
+  b.innerHTML = r.length ? '<div style="margin-top:10px;padding:10px;border-radius:8px;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:13px">⚠️ <b>Ada permintaan Produksi yang masih terbuka untuk item ini:</b><br>' +
+    r.map(x => `#${x.id} · ${esc(nm(x.requested_by))} · ${fmt(x.status === 'DISETUJUI' ? x.approved_qty : x.qty_diminta)} pcs (${x.status})`).join('<br>') +
+    '<br><span style="font-size:12px">Disarankan mengeluarkan lewat menu <b>Permintaan Produksi → Proses</b> supaya tercatat rapi dan ada bukti serah terima. Kalau tetap dicatat di sini, tutup permintaannya dengan tombol "Sudah dikirim manual".</span></div>' : '';
+}
 async function save(){
   const d = items.find(x => String(x.id) === document.getElementById('klrItem').value);
   const qty = parseInt(document.getElementById('klrQty').value);
@@ -56,12 +69,14 @@ async function save(){
   if (!qty || qty <= 0) { msg('Jumlah tidak valid'); return; }
   const tgl = document.getElementById('klrTgl').value; if (!tgl) { msg('Isi tanggal'); return; }
   if (qty > d.stok && !confirm(`Stok hanya ${fmt(d.stok)}. Tetap keluarkan ${fmt(qty)}? (stok akan minus)`)) return;
+  const aktif = await permAktif(d.id);
+  if (aktif.length && !confirm(`⚠️ Ada permintaan Produksi yang masih terbuka untuk item ini:\n` + aktif.map(x => `#${x.id} ${nm(x.requested_by)} ${fmt(x.status === 'DISETUJUI' ? x.approved_qty : x.qty_diminta)} pcs (${x.status})`).join('\n') + `\n\nDisarankan keluarkan lewat menu Permintaan Produksi → Proses.\n\nOK = tetap catat di sini sebagai keluar manual (nanti tutup permintaannya dengan "Sudah dikirim manual").\nBatal = jangan simpan.`)) return;
   const { error } = await sb.from('barang_keluar').insert([{ detail_id: d.id, tanggal: tgl, qty, keterangan: document.getElementById('klrKet').value.trim(), created_by: GP.me.email }]);
   if (error) { msg('❌ ' + error.message); return; }
   GP.log('BARANG KELUAR', `${qty} ${d.brand} ${d.jenis} (${document.getElementById('klrPi').selectedOptions[0].textContent})`);
   GP.toast('Barang keluar tersimpan', 'success');
   document.getElementById('klrQty').value = ''; document.getElementById('klrKet').value = ''; msg('');
-  await loadItems(); document.getElementById('klrItem').value = String(d.id); showInfo(); await loadHist();
+  await loadItems(); document.getElementById('klrItem').value = String(d.id); showInfo(); await loadHist(); cekBanner();
 }
 async function loadHist(){
   const el = document.getElementById('klrList');
