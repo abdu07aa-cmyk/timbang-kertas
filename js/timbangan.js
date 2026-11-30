@@ -354,6 +354,15 @@
         if (hit) return hit.gram_per_bundle / 1000;
         const g = beratBundleDB[`${size}|${gsm}|${leaves}`];
         if (!g && typeof sizeNama === 'function') { const sn2 = sizeNama(size); if (sn2 && sn2 !== size) return beratBundleKG(sn2, gsm, leaves, jenis); }
+        if (!g) { // ukuran singkat (mis. "1 1/4") -> cocokkan ke ukuran lengkap yang punya gsm & leaves sama (hanya bila tidak ambigu)
+            const c = x => String(x || '').toUpperCase().replace(/[^A-Z0-9]/g, ''), cs = c(size);
+            if (cs) {
+                const cand = new Set();
+                Object.keys(beratBundleDB).forEach(k => { const [sz, gm, lv] = k.split('|'); if (gm == gsm && lv == leaves && c(sz).startsWith(cs) && c(sz) !== cs) cand.add(sz); });
+                customBerat.forEach(x => { if (x.gsm == gsm && x.leaves == leaves && c(x.size_kertas).startsWith(cs) && c(x.size_kertas) !== cs) cand.add(x.size_kertas); });
+                if (cand.size === 1) return beratBundleKG([...cand][0], gsm, leaves, jenis);
+            }
+        }
         return g ? g / 1000 : null;
     }
 
@@ -981,7 +990,7 @@
     }
     // Berat bundle belum ada -> isi langsung saat membuat permintaan (tidak perlu buka Master)
     async function isiBeratInline(i, timbang) {
-        const s = prompt(`Berat per bundle belum terdaftar untuk:\n${i.jenis_kertas} · ${i.size_kertas} · ${i.gsm}gsm · ${i.leaves}lv\n\nIsi berat 1 bundle kertas ini dalam GRAM (contoh 2.56). Cukup diisi sekali, nanti diingat.${timbang ? '\\nCancel = batal hitung.' : '\\nKosongkan lalu OK = kirim tanpa berat (belum bisa ditimbang).\\nCancel = batal kirim.'}`);
+        const s = prompt(`Berat per bundle belum terdaftar untuk:\n${i.jenis_kertas} · ${i.size_kertas} · ${i.gsm}gsm · ${i.leaves}lv\n\nIsi berat 1 bundle kertas ini dalam GRAM (contoh 2.56). Cukup diisi sekali, nanti diingat.${timbang ? '\nCancel = batal hitung.' : '\nKosongkan lalu OK = kirim tanpa berat (belum bisa ditimbang).\nCancel = batal kirim.'}`);
         if (s === null) return null;
         const g = parseFloat(String(s).replace(',', '.'));
         if (!s.trim()) return true;
