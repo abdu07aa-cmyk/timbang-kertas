@@ -11,7 +11,7 @@ const NS = GP.mods.perm = {};
     let piSelesaiCount = 0;  // jumlah item PI yang sudah selesai (disembunyikan)
     let allRequests = [];    // daftar permintaan yang termuat
     let stokMap = {};        // detail_id -> stok gudang (khusus admin)
-    let activeStatus = 'all';
+    let activeStatus = 'aktif';
     let editingId = null;
     let editMode = 'diminta';
     let editStatus = '';
@@ -271,7 +271,7 @@ const NS = GP.mods.perm = {};
     }
 
     function hitungStatus() {
-        const c = { all: allRequests.length, PENDING: 0, DISETUJUI: 0, DITOLAK: 0, SELESAI: 0, DIBATALKAN: 0 };
+        const c = { all: allRequests.length, aktif: allRequests.filter(r => r.status === 'PENDING' || r.status === 'DISETUJUI').length, PENDING: 0, DISETUJUI: 0, DITOLAK: 0, SELESAI: 0, DIBATALKAN: 0 };
         allRequests.forEach(r => { if (c[r.status] !== undefined) c[r.status]++; });
         return c;
     }
@@ -283,7 +283,7 @@ const NS = GP.mods.perm = {};
 
     function renderChips() {
         const c = hitungStatus();
-        const defs = [['all', 'Semua'], ['PENDING', '⏳ Pending'], ['DISETUJUI', '✅ Disetujui'], ['DITOLAK', '❌ Ditolak'], ['SELESAI', '📦 Selesai'], ['DIBATALKAN', '🚫 Dibatalkan']];
+        const defs = [['aktif', '🟢 Aktif'], ['all', 'Semua'], ['PENDING', '⏳ Pending'], ['DISETUJUI', '✅ Disetujui'], ['DITOLAK', '❌ Ditolak'], ['SELESAI', '🗄️ Arsip (Selesai)'], ['DIBATALKAN', '🚫 Dibatalkan']];
         document.getElementById('chipsBar').innerHTML = defs.map(([k, l]) =>
             `<button type="button" class="chip ${activeStatus === k ? 'active' : ''}" onclick="GP.mods.perm.setStatusFilter('${k}')">${l}<span class="n">${c[k]}</span></button>`
         ).join('');
@@ -399,13 +399,13 @@ const NS = GP.mods.perm = {};
         const cari = (document.getElementById('searchReq')?.value || '').toLowerCase().trim();
 
         const rows = allRequests.filter(r => {
-            if (activeStatus !== 'all' && r.status !== activeStatus) return false;
+            if (activeStatus === 'aktif') { if (r.status !== 'PENDING' && r.status !== 'DISETUJUI') return false; } else if (activeStatus !== 'all' && r.status !== activeStatus) return false;
             if (!cari) return true;
             return [r.no_pi, r.brand, r.jenis, r.requested_by, r.catatan].join(' ').toLowerCase().includes(cari);
         });
 
         if (rows.length === 0) {
-            container.innerHTML = '<div class="info-text" style="padding:15px;text-align:center;">Tidak ada permintaan</div>';
+            container.innerHTML = '<div class="info-text" style="padding:15px;text-align:center;">' + (activeStatus === 'aktif' ? '✅ Tidak ada permintaan yang menunggu. Permintaan yang sudah terpenuhi otomatis masuk ke 🗄️ Arsip (Selesai).' : 'Tidak ada permintaan') + '</div>';
             return;
         }
 
