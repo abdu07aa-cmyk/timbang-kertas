@@ -16,7 +16,7 @@ NS.mount = async function(host){
     '<div class="card"><div class="card-title">📋 Histori Barang Keluar</div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input type="date" id="klrF1" style="flex:1;min-width:140px"><input type="date" id="klrF2" style="flex:1;min-width:140px"><button id="klrCsv" style="background:#10b981;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">📎 Export</button><button id="klrSampah" style="background:#64748b;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">♻️ Pulihkan yang terhapus</button></div>' +
     '<div id="klrList" style="overflow-x:auto"></div></div></div>';
-  { const t = new Date(), iso = t.toISOString().split('T')[0]; document.getElementById('klrF1').value = iso.slice(0, 8) + '01'; document.getElementById('klrF2').value = iso; }
+  /* tanggal dikosongkan: riwayat PI tampil lengkap (filter tanggal opsional) */
   document.getElementById('klrF1').onchange = document.getElementById('klrF2').onchange = () => loadHist();
   document.getElementById('klrCsv').onclick = exportCsv; document.getElementById('klrSampah').onclick = () => NS.sampah();
   document.getElementById('klrTgl').value = new Date().toISOString().split('T')[0];
