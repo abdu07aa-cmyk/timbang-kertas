@@ -774,7 +774,7 @@ const NS = GP.mods.perm = {};
         return `<div style="white-space:normal;">
             <div class="sub">${bstNo(r)}${g.length > 1 ? ' · ' + g.length + ' item' : ''} · diserahkan ${fmtWaktu(r.processed_at)}${r.processed_by ? ' oleh ' + esc(namaPendek(r.processed_by)) : ''}</div>
             ${trm}${partTxt}${retTxt}${String(r.catatan || '').includes(MANUAL_TAG) ? '<div class="sub" style="color:#475569;">✋ Dikirim manual (tercatat lewat Barang Keluar)</div>' : ''}
-            <div style="margin-top:4px;white-space:nowrap;">${btnTerima} <button class="btn-small btn-edit" onclick="GP.mods.perm.cetakBukti(${r.id})">🖨️ Bukti${g.length > 1 ? ' (' + g.length + ' item)' : ''}</button></div></div>`;
+            <div style="margin-top:4px;white-space:nowrap;">${btnTerima} <button class="btn-small btn-edit" onclick="GP.mods.perm.cetakBukti(${r.id})">🖨️ Bukti${g.length > 1 ? ' (' + g.length + ' item)' : ''}</button>${isAdminUser ? ' <button class="btn-small btn-edit" onclick="GP.mods.perm.editSelesai(' + r.id + ')" title="Ubah jumlah (salah input)">✏️ Edit jumlah</button>' : ''}</div></div>`;
     }
     async function terimaPermintaan(id) {
         const r = allRequests.find(x => x.id === id); if (!r) return;
@@ -907,6 +907,35 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         await loadDaftarPermintaan();
     }
 
+    // ===== Admin: ubah jumlah pada permintaan yang sudah SELESAI (salah input) =====
+    async function editSelesai(id) {
+        if (!isAdminUser) return;
+        const { data: r } = await sb.from('permintaan_produksi').select('*').eq('id', id).single();
+        if (!r || r.status !== 'SELESAI') { alert('Permintaan ini sudah tidak berstatus SELESAI.'); await loadDaftarPermintaan(); return; }
+        const manual = String(r.catatan || '').includes(MANUAL_TAG);
+        const bk = (await sb.from('barang_keluar').select('*').eq('detail_id', r.detail_id).like('keterangan', `Permintaan produksi #${id} (%`)).data || [];
+        if (bk.length > 1) { alert('Ada lebih dari satu catatan Barang Keluar untuk permintaan ini. Ubah lewat menu Barang Keluar.'); return; }
+        const row = bk[0] || null;
+        if (!row && !manual && !confirm('Catatan Barang Keluar untuk permintaan ini tidak ditemukan (mungkin sudah dihapus). Perubahan hanya mengubah data permintaan dan TIDAK mengubah stok.\n\nLanjut?')) return;
+        const sD = prompt(`EDIT JUMLAH — ${r.brand} - ${r.jenis} (PI ${r.no_pi})\n\nJumlah DIMINTA:`, r.qty_diminta); if (sD === null) return;
+        const sG = prompt(`Jumlah DIBERIKAN ke Produksi${row ? ' (ikut mengubah Barang Keluar dan stok)' : manual ? ' (dikirim manual: stok tidak diubah dari sini, ubah di menu Barang Keluar bila perlu)' : ''}:`, r.qty_diberikan); if (sG === null) return;
+        const qD = parseInt(sD), qG = parseInt(sG);
+        if (!qD || qD <= 0 || !qG || qG <= 0) { alert('Jumlah tidak valid!'); return; }
+        if (row && qG > row.qty) {
+            const [m, k] = await Promise.all([sb.from('barang_masuk').select('qty,keterangan').eq('detail_id', r.detail_id), sb.from('barang_keluar').select('qty').eq('detail_id', r.detail_id)]);
+            const stok = (m.data || []).filter(x => !String(x.keterangan || '').startsWith('[📄')).reduce((a, x) => a + (x.qty || 0), 0) - (k.data || []).reduce((a, x) => a + (x.qty || 0), 0);
+            if (stok - (qG - row.qty) < 0 && !confirm(`Stok akan menjadi ${fmt(stok - (qG - row.qty))} (minus). Tetap simpan?`)) return;
+        }
+        const u = await sb.from('permintaan_produksi').update({ qty_diminta: qD, qty_diberikan: qG }).eq('id', id).eq('status', 'SELESAI').select();
+        if (u.error || !u.data || !u.data.length) { alert('Gagal menyimpan' + (u.error ? ': ' + u.error.message : ' (status sudah berubah)')); await loadDaftarPermintaan(); return; }
+        if (row && qG !== row.qty) {
+            const b2 = await sb.from('barang_keluar').update({ qty: qG }).eq('id', row.id);
+            if (b2.error) { alert('⚠️ Permintaan sudah diubah tetapi Barang Keluar gagal diperbarui: ' + b2.error.message + '\nUbah manual di menu Barang Keluar (#' + row.id + ').'); }
+        }
+        addLog('EDIT PERMINTAAN SELESAI', `#${id} (${r.brand} - ${r.jenis}, PI ${r.no_pi}) diminta ${r.qty_diminta}→${qD}, diberikan ${r.qty_diberikan}→${qG}${row ? ', Barang Keluar #' + row.id + ' ikut diubah' : ''}`);
+        await loadDaftarPermintaan();
+    }
+
 async function init(){
   currentUserEmail = GP.me.email; isAdminUser = !!GP.me.admin;
   await loadHalaman();
@@ -953,6 +982,7 @@ NS.hapusEditing = hapusEditing;
 NS.manualBelumTerhubung = manualBelumTerhubung;
 NS.manualNote = manualNote;
 NS.kirimManual = kirimManual;
+NS.editSelesai = editSelesai;
 NS.mount = async function(host){
   host.innerHTML = "<div class=\"gm-perm\"><div id=\"gpMain\">" + "" + "</div>\n<div id=\"editModal\" class=\"modal\">\n    <div class=\"modal-content\">\n        <h3>\u270f\ufe0f Edit Permintaan</h3>\n        <div id=\"editInfo\" class=\"info-text\"></div>\n        <div id=\"editMsg\" style=\"margin-top:8px;\"></div>\n\n        <label id=\"editQtyLabel\" style=\"font-size:13px;display:block;margin-top:8px;\">Jumlah diminta</label>\n        <input type=\"number\" id=\"editQty\" min=\"1\">\n        <div id=\"editBatas\" class=\"info-text\"></div>\n\n        <label style=\"font-size:13px;display:block;margin-top:8px;\">Tanggal dibutuhkan</label>\n        <input type=\"date\" id=\"editTanggal\">\n\n        <label style=\"font-size:13px;display:block;margin-top:8px;\">Catatan</label>\n        <textarea id=\"editCatatan\" placeholder=\"Catatan (opsional)\"></textarea>\n\n        <div class=\"modal-footer\">\n            <button type=\"button\" id=\"btnHapusEdit\" class=\"btn-hapus-modal\" onclick=\"GP.mods.perm.hapusEditing()\">\ud83d\uddd1\ufe0f Hapus</button>\n            <button type=\"button\" class=\"btn-batal-modal\" onclick=\"GP.mods.perm.tutupEdit()\">Batal</button>\n            <button type=\"button\" onclick=\"GP.mods.perm.simpanEdit()\">\ud83d\udcbe Simpan Perubahan</button>\n        </div>\n    </div>\n</div>\n\n</div>";
   
