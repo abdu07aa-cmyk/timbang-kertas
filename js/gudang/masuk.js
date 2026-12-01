@@ -623,8 +623,8 @@ const NS = GP.mods.masuk = {};
                 <div class="card">
                     <div class="card-title">📋 Histori Barang Masuk</div>
                     <div class="filter-row">
-                        <input type="date" id="filter_tgl_awal" value="${firstDay}" placeholder="Dari tanggal">
-                        <input type="date" id="filter_tgl_akhir" value="${today}" placeholder="Sampai tanggal">
+                        <input type="date" id="filter_tgl_awal" value="" placeholder="Dari tanggal">
+                        <input type="date" id="filter_tgl_akhir" value="" placeholder="Sampai tanggal">
                         <button class="btn-export" onclick="GP.mods.masuk.exportHistory()" style="background:#10b981">📎 Export</button>
                     </div>
                     <div id="historyList">
