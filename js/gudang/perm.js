@@ -797,8 +797,18 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         if(sc<1) fs.forEach(f=>{ f.style.transformOrigin='top left'; f.style.transform='scale('+sc+')'; f.style.width=(100/sc)+'%'; }); }catch(e){} }
     function cetakBukti(id) {
         const r = allRequests.find(x => x.id === id); if (!r) return;
-        const g = grupBukti(r);
-        const kk = 'bst_ket_' + bstNo(r); let ket = ''; try { ket = localStorage.getItem(kk) || ''; } catch (e) { }
+        let g = grupBukti(r);
+        {   // item lain dari PI & peminta yang sama tapi diserahkan di hari lain -> tawarkan dicetak gabungan
+            const semua = allRequests.filter(x => x.status === 'SELESAI' && x.no_pi === r.no_pi && x.requested_by === r.requested_by && x.processed_at).sort((a, b) => a.id - b.id);
+            if (semua.length > g.length) {
+                const perHari = {}; semua.forEach(x => { const k = fmtWaktu(x.processed_at).split(',')[0]; perHari[k] = (perHari[k] || 0) + 1; });
+                if (confirm(`PI ${r.no_pi} punya ${semua.length} item yang diserahkan di tanggal berbeda:\n` + Object.keys(perHari).map(k => `• ${k}: ${perHari[k]} item`).join('\n') + `\n\nOK = cetak GABUNGAN semua ${semua.length} item dalam satu nota.\nBatal = cetak hanya ${g.length} item tanggal ini.`)) g = semua;
+            }
+        }
+        const no = 'BST-' + hariKey(g[0].processed_at) + '-' + String(g[0].id).padStart(4, '0');
+        const hariUnik = [...new Set(g.map(x => hariKey(x.processed_at)))];
+        const waktuTxt = hariUnik.length > 1 ? fmtWaktu(g[0].processed_at).split(',')[0] + ' s/d ' + fmtWaktu(g[g.length - 1].processed_at).split(',')[0] : fmtWaktu(r.processed_at);
+        const kk = 'bst_ket_' + no; let ket = ''; try { ket = localStorage.getItem(kk) || ''; } catch (e) { }
         const jawab = prompt('Keterangan yang mau dicetak di nota (boleh dikosongkan):', ket); if (jawab === null) return;
         ket = jawab.trim(); try { localStorage.setItem(kk, ket); } catch (e) { }
         const brands = [...new Set(g.map(x => x.brand).filter(Boolean))].join(', ');
@@ -812,11 +822,11 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         }).join('');
         const kecil = g.length > 7 ? ' style="font-size:9px"' : '';
         const hal = (label, warna) => `<div class="hal"><div class="fit"><div class="hd"><div><b class="firma">THE ROLLING PAPER COMPANY</b><br><span class="jdl">BUKTI SERAH TERIMA BARANG KE PRODUKSI</span></div><div class="lbl" style="color:${warna};border-color:${warna};">${label}</div></div>
-            <div class="nomor">No. ${bstNo(r)} &nbsp;|&nbsp; ${esc(fmtWaktu(r.processed_at))}</div>
+            <div class="nomor">No. ${no} &nbsp;|&nbsp; ${esc(waktuTxt)}</div>
             <div class="info"><b>PI:</b> ${esc(r.no_pi)} &nbsp;&nbsp; <b>Brand:</b> ${esc(brands)}</div>${ket ? '<div class="info"><b>Keterangan:</b> ' + esc(ket) + '</div>' : ''}
             <table class="items"${kecil}><thead><tr><th>No</th><th>Barang / Jenis</th><th>Diminta</th><th>Disetujui</th><th>DISERAHKAN</th><th>Keterangan</th><th>Diterima</th><th>NG/Kurang</th></tr></thead><tbody>${baris}</tbody>
             <tfoot><tr><td colspan="4" style="text-align:right"><b>Total diserahkan</b></td><td><b>${fmt(total)}</b></td><td colspan="3"></td></tr></tfoot></table>
-            <div class="kond">Hitung &amp; cek kondisi saat serah terima, isi kolom <b>Diterima</b> dan <b>NG/Kurang</b>. Jika ada NG atau kekurangan, ajukan di aplikasi menu <b>Return Produksi</b> dengan menyebut <b>${bstNo(r)}</b>.</div>
+            <div class="kond">Hitung &amp; cek kondisi saat serah terima, isi kolom <b>Diterima</b> dan <b>NG/Kurang</b>. Jika ada NG atau kekurangan, ajukan di aplikasi menu <b>Return Produksi</b> dengan menyebut <b>${no}</b>.</div>
             <div class="ttd"><div class="tb"><div>Diserahkan (Gudang)</div><div style="height:42px"></div><div class="tl"></div><b>${esc(namaPendek(r.processed_by))}</b></div>
             <div class="tb"><div>Diterima (Leader Produksi)</div><div style="height:42px"></div><div class="tl"></div><b>${esc(namaPendek(diterimaOleh || r.requested_by))}</b>${semuaTerima && diterimaAt ? `<div style="font-size:9px">Konfirmasi di aplikasi ${esc(fmtWaktu(diterimaAt))}</div>` : ''}</div></div>
             <div class="ft">Dicetak ${new Date().toLocaleString('id-ID')}</div></div></div>`;
@@ -827,9 +837,9 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
             .info{border:1px solid #999;padding:3px 6px;margin-bottom:4px}table.items{width:100%;border-collapse:collapse}table.items th,table.items td{border:1px solid #999;padding:2px 4px;text-align:center}table.items th{background:#1e3a8a;color:#fff;font-size:9px}table.items td.isi{width:15%}table.items tfoot td{background:#fef9c3}
             .kond{border:1px dashed #666;padding:3px 6px;margin:5px 0;line-height:1.5;font-size:9.5px}.ttd{display:flex;justify-content:space-around;text-align:center;font-size:10px;margin-top:3px}.tb{width:44%}.tl{border-top:1px solid #000;margin-bottom:2px}.ft{margin-top:4px;text-align:center;font-size:8px;color:#555}`;
         const w = window.open('', '_blank'); if (!w) { alert('Pop-up diblokir browser. Izinkan pop-up lalu coba lagi.'); return; }
-        w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${bstNo(r)}</title><style>${css}</style></head><body><div class="lembar">${hal('ASLI - arsip Gudang', '#1e3a8a')}${hal('SALINAN - Leader Produksi', '#166534')}</div></body></html>`);
+        w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${no}</title><style>${css}</style></head><body><div class="lembar">${hal('ASLI - arsip Gudang', '#1e3a8a')}${hal('SALINAN - Leader Produksi', '#166534')}</div></body></html>`);
         w.document.close(); setTimeout(() => { fitNota(w); w.print(); }, 300);
-        addLog('CETAK BUKTI PRODUKSI', `${bstNo(r)} (${g.length} item) oleh ${currentUserEmail}`);
+        addLog('CETAK BUKTI PRODUKSI', `${no} (${g.length} item) oleh ${currentUserEmail}`);
     }
 
     function hapusEditing() { return hapusPermintaan(editingId); }
