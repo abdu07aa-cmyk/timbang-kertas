@@ -13,6 +13,7 @@ NS.mount = async function(host){
     '<div style="display:flex;gap:8px;flex-wrap:wrap"><div style="flex:1;min-width:140px"><label>Tanggal</label><input type="date" id="klrTgl"></div><div style="flex:1;min-width:140px"><label>Jumlah (pcs)</label><input type="number" id="klrQty" min="1"></div></div>' +
     '<label>Keterangan / Tujuan</label><input id="klrKet" placeholder="mis. kirim ke customer, sample, dll">' +
     '<div id="klrBanner"></div><button class="btn-primary" id="klrSave" style="margin-top:12px">Simpan Barang Keluar</button><div id="klrMsg" style="margin-top:8px;font-size:13px"></div></div>' +
+    '<div class="card" id="klrPenuhCard" style="display:none"><div class="card-title">🎯 Status Pemenuhan PI</div><div id="klrPenuh"></div></div>' +
     '<div class="card"><div class="card-title">📋 Histori Barang Keluar</div>' +
     '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input type="date" id="klrF1" style="flex:1;min-width:140px"><input type="date" id="klrF2" style="flex:1;min-width:140px"><button id="klrCsv" style="background:#10b981;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">📎 Export</button><button id="klrSampah" style="background:#64748b;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">♻️ Pulihkan yang terhapus</button></div>' +
     '<div id="klrList" style="overflow-x:auto"></div></div></div>';
@@ -35,15 +36,62 @@ async function stokMap(ids){
   (b.data || []).forEach(x => m[x.detail_id] -= Number(x.qty || 0));
   return m;
 }
+const BUKAN_KIRIM = k => /^(NG Diecut|Pindah ke stok pendukung)/i.test(String(k || ''));
+async function terkirimMap(ids){
+  const m = {}; ids.forEach(i => m[i] = 0); if (!ids.length) return m;
+  ((await sb.from('barang_keluar').select('detail_id,qty,keterangan').in('detail_id', ids)).data || []).filter(x => !BUKAN_KIRIM(x.keterangan)).forEach(x => m[x.detail_id] += Number(x.qty || 0));
+  return m;
+}
 async function loadItems(){
   const pid = document.getElementById('klrPi').value, sel = document.getElementById('klrItem');
   sel.innerHTML = '<option value="">-- Pilih Item --</option>'; items = []; showInfo();
-  if (!pid) return;
+  if (!pid) { renderPenuh(); return; }
   const { data } = await sb.from('pi_detail').select('id,brand,jenis,paper,size,qty_pi').eq('pi_id', pid).order('id');
   const sm = await stokMap((data || []).map(d => d.id));
-  items = (data || []).map(d => ({ ...d, stok: sm[d.id] || 0 }));
+  const tk = await terkirimMap((data || []).map(d => d.id));
+  items = (data || []).map(d => ({ ...d, stok: sm[d.id] || 0, kirim: tk[d.id] || 0 }));
   sel.innerHTML += items.map(d => `<option value="${d.id}">${esc(d.brand)} | ${esc(d.jenis)} | ${esc(d.paper)} | ${esc(d.size)} — stok ${fmt(d.stok)}</option>`).join('');
+  renderPenuh();
 }
+function stPenuh(d){ const q = Number(d.qty_pi || 0), k = d.kirim; return q > 0 && k >= q ? ['ok', '✅ TERPENUHI', '#15803d', '#dcfce7'] : k > 0 ? ['sb', '🟡 Sebagian', '#b45309', '#fef3c7'] : ['bl', '⚪ Belum dikirim', '#64748b', '#f1f5f9']; }
+function renderPenuh(){
+  const card = document.getElementById('klrPenuhCard'), el = document.getElementById('klrPenuh');
+  if (!card) return; if (!items.length) { card.style.display = 'none'; return; }
+  card.style.display = '';
+  const semua = items.every(d => stPenuh(d)[0] === 'ok'), n = items.filter(d => stPenuh(d)[0] === 'ok').length;
+  el.innerHTML = `<div style="padding:10px;border-radius:8px;margin-bottom:10px;font-size:14px;background:${semua ? '#dcfce7' : '#f1f5f9'};color:${semua ? '#15803d' : '#334155'}"><b>${semua ? '✅ PI TERPENUHI — semua item sudah terkirim sesuai Qty PI.' : `${n} dari ${items.length} item terpenuhi.`}</b></div>` +
+    '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;border-bottom:2px solid #e2e8f0"><th style="padding:6px">Item</th><th>Qty PI</th><th>Terkirim</th><th>Kurang</th><th>Status</th><th>Sisa di gudang</th><th></th></tr></thead><tbody>' +
+    items.map(d => { const st = stPenuh(d), kurang = Math.max(0, Number(d.qty_pi || 0) - d.kirim), lebih = Math.max(0, d.kirim - Number(d.qty_pi || 0));
+      return `<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:6px">${esc(d.brand)} ${esc(d.jenis)}<div style="font-size:11px;color:#64748b">${esc(d.paper || '')} ${esc(d.size || '')}</div></td><td>${fmt(d.qty_pi)}</td><td>${fmt(d.kirim)}${lebih ? ` <span style="color:#b45309;font-size:11px">(lebih ${fmt(lebih)})</span>` : ''}</td><td>${kurang ? '<b style="color:#b91c1c">' + fmt(kurang) + '</b>' : '-'}</td><td><span style="background:${st[3]};color:${st[2]};border-radius:10px;padding:2px 8px;font-size:12px;white-space:nowrap">${st[1]}</span></td><td><b style="color:${d.stok > 0 ? '#0369a1' : '#64748b'}">${fmt(d.stok)}</b></td><td>${d.stok > 0 ? `<button onclick="GP.mods.keluar.keStokPendukung(${d.id})" style="background:#f59e0b;color:#fff;border:0;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:12px;white-space:nowrap">📦 Tarik sisa ke Stok Pendukung</button>` : ''}</td></tr>`; }).join('') + '</tbody></table></div>';
+}
+NS.keStokPendukung = async function(id){
+  const d = items.find(x => x.id === id); if (!d) return;
+  if (!(d.stok > 0)) { alert('Tidak ada sisa stok untuk item ini.'); return; }
+  const piNo = document.getElementById('klrPi').selectedOptions[0].textContent;
+  const a = prompt(`Tarik sisa ke Stok Pendukung\n${d.brand} ${d.jenis} (PI ${piNo})\nSisa di gudang: ${fmt(d.stok)} pcs\n\nBerapa yang dipindahkan?`, String(d.stok)); if (a === null) return;
+  const qty = parseInt(a); if (!qty || qty <= 0) { alert('Jumlah tidak valid'); return; }
+  if (qty > d.stok) { alert('Melebihi sisa stok (' + fmt(d.stok) + ').'); return; }
+  const brand = String(d.brand || 'GENERAL').toUpperCase(), jenis = String(d.jenis || '').toUpperCase();
+  const sp = (await sb.from('stok_pendukung').select('*').eq('brand', brand).eq('jenis', jenis)).data || [];
+  const cocok = sp.find(x => (x.size || '') === (d.size || '') && (x.papers || '') === (d.paper || ''));
+  if (!confirm(`Pindahkan ${fmt(qty)} pcs ke Stok Pendukung?\n\n• Stok PI ${piNo} berkurang ${fmt(qty)} (tercatat sebagai Barang Keluar)\n• ` + (cocok ? `Ditambahkan ke stok pendukung yang sudah ada (sekarang ${fmt(cocok.stok)} → ${fmt(Number(cocok.stok) + qty)})` : 'Dibuat baris baru di Stok Pendukung'))) return;
+  const ket = `Pindah ke stok pendukung (sisa PI ${piNo})`;
+  const tgl = new Date(Date.now() + 7 * 3600e3).toISOString().split('T')[0];
+  const ins = await sb.from('barang_keluar').insert([{ detail_id: d.id, tanggal: tgl, qty, keterangan: ket, created_by: GP.me.email }]).select();
+  if (ins.error) { alert('❌ ' + ins.error.message); return; }
+  const bid = ins.data && ins.data[0] && ins.data[0].id;
+  const undo = async m => { if (bid) await sb.from('barang_keluar').delete().eq('id', bid); alert('❌ Gagal menambah ke Stok Pendukung: ' + m + '\nPemindahan dibatalkan, stok PI tidak berubah.'); };
+  let spId;
+  if (cocok) {
+    const u = await sb.from('stok_pendukung').update({ stok: Number(cocok.stok) + qty }).eq('id', cocok.id).select(); if (u.error || !u.data || !u.data.length) { await undo(u.error ? u.error.message : 'ditolak database'); return; } spId = cocok.id;
+  } else {
+    const n = await sb.from('stok_pendukung').insert([{ brand, jenis, size: d.size || null, papers: d.paper || null, stok: qty, stok_minimum: 0 }]).select(); if (n.error || !n.data || !n.data[0]) { await undo(n.error ? n.error.message : 'ditolak database'); return; } spId = n.data[0].id;
+  }
+  await sb.from('histori_stok_pendukung').insert([{ stok_pendukung_id: spId, jenis: 'MASUK', qty, keterangan: `Sisa dari PI ${piNo}`, created_by: GP.me.email }]);
+  GP.log('SISA KE STOK PENDUKUNG', `${qty} ${brand} ${jenis} dari PI ${piNo}`);
+  GP.toast('✅ ' + fmt(qty) + ' pcs dipindahkan ke Stok Pendukung', 'success');
+  await loadItems(); await loadHist();
+};
 function showInfo(){
   const d = items.find(x => String(x.id) === document.getElementById('klrItem').value);
   document.getElementById('klrInfo').innerHTML = d ? `Qty PI: <b>${fmt(d.qty_pi)}</b> · Stok gudang saat ini: <b style="color:${d.stok > 0 ? '#15803d' : '#b91c1c'}">${fmt(d.stok)}</b>` : '';
