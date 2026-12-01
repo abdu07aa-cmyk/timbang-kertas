@@ -29,11 +29,11 @@ NS.mount = async function(host){
   await loadHist();
 };
 async function stokMap(ids){
-  const m = {}; ids.forEach(i => m[i] = 0);
+  const m = {}; ids.forEach(i => m[i] = 0); stokMap.masuk = {}; stokMap.keluar = {}; ids.forEach(i => { stokMap.masuk[i] = 0; stokMap.keluar[i] = 0; });
   if (!ids.length) return m;
   const [a, b] = await Promise.all([sb.from('barang_masuk').select('detail_id,qty,keterangan').in('detail_id', ids), sb.from('barang_keluar').select('detail_id,qty').in('detail_id', ids)]);
-  (a.data || []).filter(x => !String(x.keterangan || '').startsWith('[📄')).forEach(x => m[x.detail_id] += Number(x.qty || 0));
-  (b.data || []).forEach(x => m[x.detail_id] -= Number(x.qty || 0));
+  (a.data || []).filter(x => !String(x.keterangan || '').startsWith('[📄')).forEach(x => { m[x.detail_id] += Number(x.qty || 0); stokMap.masuk[x.detail_id] += Number(x.qty || 0); });
+  (b.data || []).forEach(x => { m[x.detail_id] -= Number(x.qty || 0); stokMap.keluar[x.detail_id] += Number(x.qty || 0); });
   return m;
 }
 const BUKAN_KIRIM = k => /^(NG Diecut|Pindah ke stok pendukung)/i.test(String(k || ''));
@@ -49,7 +49,7 @@ async function loadItems(){
   const { data } = await sb.from('pi_detail').select('id,brand,jenis,paper,size,qty_pi').eq('pi_id', pid).order('id');
   const sm = await stokMap((data || []).map(d => d.id));
   const tk = await terkirimMap((data || []).map(d => d.id));
-  items = (data || []).map(d => ({ ...d, stok: sm[d.id] || 0, kirim: tk[d.id] || 0 }));
+  items = (data || []).map(d => ({ ...d, tm: stokMap.masuk[d.id] || 0, tk: stokMap.keluar[d.id] || 0, stok: sm[d.id] || 0, kirim: tk[d.id] || 0 }));
   sel.innerHTML += items.map(d => `<option value="${d.id}">${esc(d.brand)} | ${esc(d.jenis)} | ${esc(d.paper)} | ${esc(d.size)} — stok ${fmt(d.stok)}</option>`).join('');
   renderPenuh();
 }
@@ -94,7 +94,7 @@ NS.keStokPendukung = async function(id){
 };
 function showInfo(){
   const d = items.find(x => String(x.id) === document.getElementById('klrItem').value);
-  document.getElementById('klrInfo').innerHTML = d ? `Qty PI: <b>${fmt(d.qty_pi)}</b> · Stok gudang saat ini: <b style="color:${d.stok > 0 ? '#15803d' : '#b91c1c'}">${fmt(d.stok)}</b>` : '';
+  document.getElementById('klrInfo').innerHTML = d ? `Qty PI: <b>${fmt(d.qty_pi)}</b> · Stok gudang saat ini: <b style="color:${d.stok > 0 ? '#15803d' : '#b91c1c'}">${fmt(d.stok)}</b><div style="font-size:12px;color:#64748b;margin-top:2px">Rincian: total masuk ${fmt(d.tm)} − total keluar ${fmt(d.tk)} = ${fmt(d.stok)} <a href="#" onclick="GP.go&&GP.go('gp:masuk');return false" style="color:#2563eb">(cek di Barang Masuk)</a></div>` : '';
 }
 function msg(t, ok){ const m = document.getElementById('klrMsg'); m.style.color = ok ? '#15803d' : '#b91c1c'; m.textContent = t; }
 async function permAktif(detailId){
