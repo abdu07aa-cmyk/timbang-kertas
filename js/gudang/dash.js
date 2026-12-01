@@ -30,7 +30,7 @@ const NS = GP.mods.dash = {};
                 const header = headers?.find(h => h.id === detail.pi_id);
                 let totalMasuk = 0, totalKeluar = 0;
                 if (masuk) masuk.forEach(m => { if (m.detail_id === detail.id) totalMasuk += m.qty; });
-                if (keluar) keluar.forEach(k => { if (k.detail_id === detail.id) totalKeluar += k.qty; });
+                if (keluar) keluar.forEach(k => { if (k.detail_id === detail.id && !/^Pindah ke stok pendukung/i.test(k.keterangan || '')) totalKeluar += k.qty; });
                 
                 let status = '', statusClass = '';
                 if (totalKeluar >= detail.qty_pi) {
