@@ -913,12 +913,12 @@
         for (const t of [paper, jenis]) { const x = U(t); if (!x) continue; const ex = names.find(n => U(n) === x); if (ex) return ex; }
         const txt = U(paper) + ' ' + U(jenis);
         const hit = names.filter(n => txt.includes(U(n))).sort((a, b) => b.length - a.length)[0];
-        return hit || (paper || jenis);
+        return hit || paperJenis({ jenis }) || (paper || jenis);
     }
     // Item dianggap kertas hanya jika Paper/Jenis-nya memuat salah satu Jenis Kertas di Master (mis. Velin, Bleached). Booklet/display/dll tidak ikut.
     function kertasKenal(d) {
         const txt = U(d.paper) + ' ' + U(d.jenis);
-        return (jenisList || []).some(j => j.nama && txt.includes(U(j.nama)));
+        return (jenisList || []).some(j => j.nama && txt.includes(U(j.nama))) || !!paperJenis(d);
     }
     // Size dari Input PI dicocokkan ke nama size resmi Timbangan (abaikan spasi/huruf besar-kecil; "54X97" -> "KS 54X97" jika unik)
     function sizeNama(s) {
@@ -930,6 +930,7 @@
         return String(s || '').trim();
     }
     window.GP.sizeNama = sizeNama;
+    function paperJenis(d) { const t = U(d.jenis).replace(/\(.*$/, '').trim(); if (/\b(BOOKLET|DISPLAY|FILTER|TIPS?|PLAT|MAGNET|PRINTED|SHIPPERS?|CARTON)\b/.test(t)) return ''; const m = t.match(/\bPAPERS?\s+(.+)$/); return m ? m[1].trim() : ''; }
     function leavesDari(d) { if (Number(d.leaves) > 0) return Number(d.leaves); const m = (U(d.paper) + ' ' + U(d.jenis)).match(/(\d{1,3})\s*(LEAVES|LEAF|LVS|LV)\b/); return m ? Number(m[1]) : 0; }
     window.gpLengkapi = async function (id) {
         const s = gpSkip.find(x => x.id === id); if (!s) return;
@@ -990,6 +991,10 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
         gpItems.forEach(x => { x.qty_bundle = Number(x.qty_bundle); });
         const ok = new Set(gpItems.map(x => x.pi_id));
         gpPi = (h.data || []).filter(p => ok.has(p.id));
+        try { // daftarkan otomatis jenis kertas baru dari item "PAPER xxx"
+            const baru = [...new Set(gpItems.map(x => paperJenis(x)).filter(n => n && !(jenisList || []).some(j => j.nama && (U(n + ' ' + n)).includes(U(j.nama)))))];
+            if (baru.length && curRole() === 'admin') { const r = await supabase.from('jenis_kertas').insert(baru.map(n => ({ nama: n, dibuat_oleh: user.nama + ' (otomatis dari Input PI)' }))); if (!r.error) { catatLog('TAMBAH_JENIS', 'otomatis: ' + baru.join(', ')); await loadMasterData(); } }
+        } catch (e) { }
     }
     function mirrorItem(d) {
         const h = gpPi.find(p => p.id === d.pi_id); const p = h && piList.find(x => canon(x.no_pi) === canon(h.no_pi)); if (!p) return null;
