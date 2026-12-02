@@ -478,7 +478,7 @@
             !confirm(`⚠️ TARGET SUDAH TERCAPAI (${sudah} dari ${r.qty_minta} bundle).\nBox tambahan ini akan membuat hasil melebihi permintaan. Biasanya sudah tidak perlu menimbang lagi — langsung buat nota.\nTetap simpan box ini?`)) return;
 
         $('beratBersih').innerHTML = beratBersih.toFixed(4);
-        $('jumlahBundles').innerHTML = bundlesBulat + (pctB > 0 ? ` <small style="font-size:.7em;color:#15803d">(timbang ${bundlesAsli} + bonus ${pctB}%)</small>` : '');
+        $('jumlahBundles').innerHTML = bundlesBulat + (pctB > 0 ? ` <small style="font-size:.7em;color:#15803d">(timbang ${bundlesAsli} − ${pctB}%)</small>` : '');
         $('hasilCard').style.display = "block";
 
         const dataToSave = {
@@ -496,7 +496,7 @@
         if (error) { showStatus('❌ Gagal: ' + error.message, 'error'); alert('Gagal simpan! ' + error.message); }
         else {
             showStatus(cepat ? `✅ Tersimpan (timbang cepat): ${bundlesBulat} bundle` : `✅ Box ke-${nBox + 1} tersimpan: ${bundlesBulat} bundle → total ${sudah + bundlesBulat} / ${r.qty_minta}${sudah + bundlesBulat >= r.qty_minta ? ' ✅ TARGET TERCAPAI' : ''}`, 'success');
-            catatLog('TIMBANG', `PI ${r.no_pi} ${size} ${gsm}gsm ${leaves}lv ${jenis} = ${bundlesBulat} bundle (timbang asli ${bundlesAsli} + bonus ${pctB}%) ${cepat ? '(timbang cepat)' : '(permintaan #' + pmId + ')'}`);
+            catatLog('TIMBANG', `PI ${r.no_pi} ${size} ${gsm}gsm ${leaves}lv ${jenis} = ${bundlesBulat} bundle (timbang asli ${bundlesAsli} − ${pctB}%) ${cepat ? '(timbang cepat)' : '(permintaan #' + pmId + ')'}`);
             $('berat').value = ''; $('berat').focus();
             currentPage = 1; currentSearch = ""; $('searchInput').value = "";
             await loadPermintaanOptions();
@@ -604,9 +604,9 @@
     const EDIT_SPEC = ['editNoPo', 'editJenis', 'editWm', 'editSize', 'editGsm', 'editLeaves'];
     $('editNoPo').addEventListener('change', () => { const p = findPI($('editNoPo').value); if (p && p.brand !== '-') $('editBrand').value = p.brand; });
     function bonusPersen() { let v = 3; try { const s = localStorage.getItem('tb_bonus_pct'); if (s !== null && s !== '') v = parseFloat(s); } catch (e) { } return v >= 0 && v <= 20 ? v : 3; }
-    function bundlesBonus(des) { const p = bonusPersen(); return Math.ceil(Math.round(des * (1 + p / 100) * 1e6) / 1e6); }
+    function bundlesBonus(des) { const p = bonusPersen(); return Math.floor(Math.round(des * (1 - p / 100) * 1e6) / 1e6); }
     (function () { const b = $('berat'); if (!b || $('bonusPct')) return; const w = document.createElement('div'); w.style.cssText = 'margin-top:8px;padding:8px 10px;border:1.5px dashed #16a34a;border-radius:10px;background:#f0fdf4;font-size:13px;';
-        w.innerHTML = '🎁 <b>Bonus estimasi untuk produksi</b> <input type="number" id="bonusPct" step="0.5" min="0" max="20" style="width:70px;display:inline-block;margin:0 4px" inputmode="decimal"> % <div class="hint" style="margin-top:4px">Jumlah bundle yang dicatat = hasil timbang + bonus ini (mis. 3000 + 3% = 3090). Isi 0 jika tidak ada bonus.</div>';
+        w.innerHTML = '🎁 <b>Estimasi untuk produksi (dikurangi)</b> <input type="number" id="bonusPct" step="0.5" min="0" max="20" style="width:70px;display:inline-block;margin:0 4px" inputmode="decimal"> % <div class="hint" style="margin-top:4px">Jumlah bundle yang dicatat = hasil timbang DIKURANGI persen ini (mis. 3000 − 3% = 2910), selisihnya jadi bonus gratis untuk produksi. Isi 0 jika tidak ingin dikurangi.</div>';
         b.insertAdjacentElement('afterend', w); const i = $('bonusPct'); i.value = bonusPersen(); i.addEventListener('change', () => { let v = parseFloat(i.value); if (!(v >= 0 && v <= 20)) v = 3; i.value = v; try { localStorage.setItem('tb_bonus_pct', String(v)); } catch (e) { } }); })();
     function hitungEdit() {
         const berat = parseFloat($('editBerat').value), layer = parseInt($('editLayer').value) || 0;
@@ -624,7 +624,7 @@
     function previewEdit() {
         const r = hitungEdit(), el = $('editHasil');
         el.className = 'hint ' + (r.ok ? 'ok' : 'bad');
-        el.innerHTML = r.ok ? `⚖️ Berat bersih: <b>${r.bersih.toFixed(4)} kg</b><br>📦 Jumlah bundles (otomatis, dibulatkan ke atas): <b style="font-size:1.2rem">${r.bundles}</b>${bonusPersen() > 0 ? ` <small>(timbang ${r.asli} + bonus ${bonusPersen()}%)</small>` : ''}` : '⚠️ ' + r.msg;
+        el.innerHTML = r.ok ? `⚖️ Berat bersih: <b>${r.bersih.toFixed(4)} kg</b><br>📦 Jumlah bundles (otomatis, dibulatkan ke atas): <b style="font-size:1.2rem">${r.bundles}</b>${bonusPersen() > 0 ? ` <small>(timbang ${r.asli} − ${bonusPersen()}%)</small>` : ''}` : '⚠️ ' + r.msg;
     }
     ['editBerat', 'editLayer', 'editBox', 'editJenis', 'editSize', 'editGsm', 'editLeaves'].forEach(id => { $(id).addEventListener('input', previewEdit); $(id).addEventListener('change', previewEdit); });
     function editData(id) {
