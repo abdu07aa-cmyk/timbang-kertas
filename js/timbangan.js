@@ -931,6 +931,35 @@
     }
     window.GP.sizeNama = sizeNama;
     function leavesDari(d) { if (Number(d.leaves) > 0) return Number(d.leaves); const m = (U(d.paper) + ' ' + U(d.jenis)).match(/(\d{1,3})\s*(LEAVES|LEAF|LVS|LV)\b/); return m ? Number(m[1]) : 0; }
+    window.gpLengkapi = async function (id) {
+        const s = gpSkip.find(x => x.id === id); if (!s) return;
+        const upd = {};
+        if (s.kurang.gsm) { const v = parseInt(prompt(`PI ${s.pi} ${s.brand} ${s.jenis}
+Isi GSM kertas (angka, mis. 14):`, '')); if (!(v > 0)) return; upd.gsm = v; }
+        if (s.kurang.leaves) { const v = parseInt(prompt(`PI ${s.pi} ${s.brand} ${s.jenis}
+Isi jumlah LEAVES per bundle (angka, mis. 33):`, '')); if (!(v > 0)) return; upd.leaves = v; }
+        if (s.kurang.size) { const v = (prompt(`PI ${s.pi} ${s.brand} ${s.jenis}
+Isi SIZE kertas (mis. KSS 44X108):`, '') || '').trim(); if (!v) return; upd.size = v; }
+        if (s.kurang.qty) { const v = parseInt(prompt(`PI ${s.pi} ${s.brand} ${s.jenis}
+Isi Qty bundle PI (angka):`, '')); if (!(v > 0)) return; upd.qty_bundle = v; }
+        const { error } = await window.sbG.from('pi_detail').update(upd).eq('id', id);
+        if (error) { alert('❌ Gagal menyimpan: ' + error.message); return; }
+        catatLog('LENGKAPI_PI', `PI ${s.pi} ${s.brand} ${s.jenis}: ` + JSON.stringify(upd));
+        await loadGpPi(true); fillPmPiG(); alert('✅ Data PI dilengkapi.');
+    };
+    window.gpDaftarJenis = async function (id) {
+        const s = gpSkip.find(x => x.id === id); if (!s) return;
+        const nm = (prompt(`Nama jenis kertas untuk PI ${s.pi} ${s.brand}.
+Harus berupa kata yang ada di kolom Jenis/Paper item ini:
+"${s.jenis || ''}" / "${s.paper || ''}"`, String(s.paper && s.paper !== s.jenis ? s.paper : s.jenis || '').toUpperCase()) || '').trim().toUpperCase(); if (!nm) return;
+        if (!(String(s.jenis || '') + ' ' + String(s.paper || '')).toUpperCase().includes(nm)) { alert('Nama harus ada di tulisan Jenis/Paper item (contoh: ' + (s.paper || s.jenis) + ').'); return; }
+        if (!confirm(`Daftarkan "${nm}" sebagai jenis kertas Timbangan?
+
+Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Kertas.`)) return;
+        const { error } = await supabase.from('jenis_kertas').insert([{ nama: nm, dibuat_oleh: user.nama }]);
+        if (error) { alert('❌ Gagal: ' + error.message); return; }
+        catatLog('TAMBAH_JENIS', nm); await loadMasterData(); await loadGpPi(true); fillPmPiG();
+    };
     function gsmDari(d) { if (Number(d.gsm) > 0) return Number(d.gsm); const m = (U(d.jenis) + ' ' + U(d.paper)).match(/(\d{1,3})\s*GSM/); return m ? Number(m[1]) : 0; }
     window.GP.kertasNama = kertasNama; window.GP.gsmDari = gsmDari;
     const gKertas = d => kertasNama(d.paper, d.jenis);
@@ -946,7 +975,7 @@
         const alasan = x => { const a = []; if (!kertasKenal(x)) a.push('Jenis/Paper bukan jenis kertas yang dikenal Timbangan'); if (!(x.gsm > 0)) a.push('GSM belum terisi'); if (!(x.leaves > 0)) a.push('Leaves belum terisi'); if (!x.size) a.push('Size kosong'); if (!(x.qty_bundle > 0)) a.push('Qty kosong'); return a; };
         gpItems = semuaG.filter(x => !alasan(x).length);
         const hdrAktif = new Set((h.data || []).map(p => p.id));
-        gpSkip = semuaG.filter(x => hdrAktif.has(x.pi_id) && alasan(x).length).map(x => { const p = (h.data || []).find(q => q.id === x.pi_id); return { pi: p ? p.no_pi : '?', brand: x.brand, jenis: x.jenis, paper: x.paper, why: alasan(x) }; });
+        gpSkip = semuaG.filter(x => hdrAktif.has(x.pi_id) && alasan(x).length).map(x => { const p = (h.data || []).find(q => q.id === x.pi_id); return { id: x.id, pi: p ? p.no_pi : '?', brand: x.brand, jenis: x.jenis, paper: x.paper, why: alasan(x), kurang: { gsm: !(x.gsm > 0), leaves: !(x.leaves > 0), size: !x.size, qty: !(x.qty_bundle > 0) }, asing: !kertasKenal(x) }; });
         gpItems.forEach(x => { x.qty_bundle = Number(x.qty_bundle); });
         const ok = new Set(gpItems.map(x => x.pi_id));
         gpPi = (h.data || []).filter(p => ok.has(p.id));
@@ -969,10 +998,10 @@
         $('pmPiHint').className = 'hint';
         const hidTerpenuhi = gpItems.filter(d => !gpBuka(d));
         const infoSkip = (gpSkip.length || hidTerpenuhi.length) ? '<details style="margin-top:6px"><summary style="cursor:pointer;color:#b45309">ℹ️ ' + (gpSkip.length + hidTerpenuhi.length) + ' item PI tidak tampil di daftar — lihat alasannya</summary><div style="font-size:12px;line-height:1.5;margin-top:4px">' +
-            gpSkip.map(s => '• <b>' + esc(s.pi) + '</b> ' + esc(s.brand || '') + ' ' + esc(s.jenis || '') + (s.paper && s.paper !== s.jenis ? ' (' + esc(s.paper) + ')' : '') + ' — <span style="color:#b91c1c">' + esc(s.why.join(', ')) + '</span>').join('<br>') +
+            gpSkip.map(s => '• <b>' + esc(s.pi) + '</b> ' + esc(s.brand || '') + ' ' + esc(s.jenis || '') + (s.paper && s.paper !== s.jenis ? ' (' + esc(s.paper) + ')' : '') + ' — <span style="color:#b91c1c">' + esc(s.why.join(', ')) + '</span>' + ((s.kurang.gsm || s.kurang.leaves || s.kurang.size || s.kurang.qty) ? ' <button type="button" onclick="gpLengkapi(' + s.id + ')" style="width:auto;padding:3px 8px;font-size:11px">✏️ Lengkapi data</button>' : '') + (s.asing ? ' <button type="button" onclick="gpDaftarJenis(' + s.id + ')" style="width:auto;padding:3px 8px;font-size:11px">➕ Daftarkan sebagai jenis kertas</button>' : '')).join('<br>') +
             (gpSkip.length && hidTerpenuhi.length ? '<br>' : '') +
             hidTerpenuhi.map(d => { const p = gpPi.find(x => x.id === d.pi_id); return '• <b>' + esc(p ? p.no_pi : '') + '</b> ' + esc(d.brand || '') + ' ' + esc(d.jenis || '') + ' — <span style="color:#166534">sudah diminta penuh / ditutup</span> (centang ➕ Permintaan TAMBAHAN bila perlu menambah)'; }).join('<br>') +
-            (gpSkip.length ? '<br><i>Lengkapi data item itu di menu Input PI (Edit), lalu muat ulang.</i>' : '') + '</div></details>' : '';
+            (gpSkip.length ? '<br><i>Klik tombol di samping item untuk melengkapinya langsung. Item yang memang bukan kertas (booklet, display, filter) cukup diabaikan.</i>' : '') + '</div></details>' : '';
         { const t = gpErr ? '❌ Gagal mengambil PI dari Input PI: ' + gpErr + ' (sudah menjalankan SQL kolom kertas di Gudang Pro?)' : (ds.length ? '' : '📭 Belum ada item kertas. Item tampil jika Jenis/Paper-nya memuat nama jenis kertas (mis. Velin, Bleached) dan Size, Leaves, serta GSM (boleh dari tulisan "13GSM") sudah terisi di Input PI. Item lain (booklet, display, dll) memang tidak ditampilkan.'); $('pmPiHint').textContent = t; let sk = $('pmSkipInfo'); if (!sk) { sk = document.createElement('div'); sk.id = 'pmSkipInfo'; $('pmPiHint').insertAdjacentElement('afterend', sk); } sk.innerHTML = infoSkip; }
     }
     function onPmPiInputG(keepQty) {
