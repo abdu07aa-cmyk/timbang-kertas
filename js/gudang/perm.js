@@ -266,6 +266,7 @@ const NS = GP.mods.perm = {};
         }
 
         try { manualMap = isAdminUser ? await manualBelumTerhubung(allRequests.filter(r => ['PENDING', 'DISETUJUI'].includes(r.status)).map(r => r.detail_id)) : {}; } catch (e) { manualMap = {}; }
+        try { const ids = [...new Set(allRequests.map(r => r.detail_id).filter(Boolean))]; piQty = {}; if (ids.length) { const pr = await sb.from('pi_detail').select('id,qty_pi').in('id', ids); (pr.data || []).forEach(x => piQty[x.id] = x.qty_pi); } } catch (e) { }
         renderDaftar();
         
     }
@@ -273,6 +274,7 @@ const NS = GP.mods.perm = {};
     function hitungStatus() {
         const c = { all: allRequests.length, aktif: allRequests.filter(r => r.status === 'PENDING' || r.status === 'DISETUJUI').length, PENDING: 0, DISETUJUI: 0, DITOLAK: 0, SELESAI: 0, DIBATALKAN: 0 };
         allRequests.forEach(r => { if (c[r.status] !== undefined) c[r.status]++; });
+        c.aktif = allRequests.filter(r => lolosK(r, 'aktif')).length; c.cetak = allRequests.filter(r => lolosK(r, 'cetak')).length; c.arsip = allRequests.filter(r => lolosK(r, 'arsip')).length;
         return c;
     }
 
@@ -283,7 +285,7 @@ const NS = GP.mods.perm = {};
 
     function renderChips() {
         const c = hitungStatus();
-        const defs = [['aktif', '🟢 Aktif'], ['all', 'Semua'], ['PENDING', '⏳ Pending'], ['DISETUJUI', '✅ Disetujui'], ['DITOLAK', '❌ Ditolak'], ['SELESAI', '🗄️ Arsip (Selesai)'], ['DIBATALKAN', '🚫 Dibatalkan']];
+        const defs = [['aktif', '🟢 Aktif'], ['cetak', '🖨️ Belum dicetak'], ['arsip', '🗄️ Arsip'], ['all', 'Semua'], ['PENDING', '⏳ Pending'], ['DISETUJUI', '✅ Disetujui'], ['DITOLAK', '❌ Ditolak'], ['DIBATALKAN', '🚫 Dibatalkan']];
         document.getElementById('chipsBar').innerHTML = defs.map(([k, l]) =>
             `<button type="button" class="chip ${activeStatus === k ? 'active' : ''}" onclick="GP.mods.perm.setStatusFilter('${k}')">${l}<span class="n">${c[k]}</span></button>`
         ).join('');
@@ -317,7 +319,7 @@ const NS = GP.mods.perm = {};
         return '<span class="sub">-</span>';
     }
 
-    function aksiHtml(r) { return aksiAsli(r) + manualNote(r); }
+    function aksiHtml(r) { return aksiAsli(r) + manualNote(r) + cetakNote(r); }
     function aksiAsli(r) {
         const own = r.requested_by === currentUserEmail;
         if (isAdminUser) {
@@ -373,7 +375,7 @@ const NS = GP.mods.perm = {};
             else if (r.status === 'SELESAI') { lbl = 'Diberikan'; val = fmt(r.qty_diberikan); beda = r.qty_diberikan !== r.qty_diminta; }
             const alasan = (r.status === 'DITOLAK' || r.status === 'DIBATALKAN') && r.alasan_tolak
                 ? `<div class="req-list-note" style="color:#991b1b;">Alasan: ${esc(r.alasan_tolak)}</div>` : '';
-            const catatan = r.catatan ? `<div class="req-list-note">📝 ${esc(r.catatan)}</div>` : '';
+            const catatan = catBersih(r.catatan) ? `<div class="req-list-note">📝 ${esc(catBersih(r.catatan))}</div>` : '';
             html += `<div class="req-list-card">
                 <div class="req-list-head">
                     <div><div class="req-list-pi">${esc(r.no_pi)}</div><div class="req-list-barang">${esc(r.brand)} | ${esc(r.jenis)}</div></div>
@@ -396,16 +398,18 @@ const NS = GP.mods.perm = {};
     function renderDaftar() {
         renderChips();
         const container = document.getElementById('daftarPermintaanList');
+        let rp = document.getElementById('ringkasanPI'); if (!rp) { rp = document.createElement('div'); rp.id = 'ringkasanPI'; container.parentNode.insertBefore(rp, container); }
+        rp.innerHTML = activeStatus === 'arsip' ? '' : ringkasanPI();
         const cari = (document.getElementById('searchReq')?.value || '').toLowerCase().trim();
 
         const rows = allRequests.filter(r => {
-            if (activeStatus === 'aktif') { if (r.status !== 'PENDING' && r.status !== 'DISETUJUI') return false; } else if (activeStatus !== 'all' && r.status !== activeStatus) return false;
+            if (!lolosTab(r)) return false;
             if (!cari) return true;
             return [r.no_pi, r.brand, r.jenis, r.requested_by, r.catatan].join(' ').toLowerCase().includes(cari);
         });
 
         if (rows.length === 0) {
-            container.innerHTML = '<div class="info-text" style="padding:15px;text-align:center;">' + (activeStatus === 'aktif' ? '✅ Tidak ada permintaan yang menunggu. Permintaan yang sudah terpenuhi otomatis masuk ke 🗄️ Arsip (Selesai).' : 'Tidak ada permintaan') + '</div>';
+            container.innerHTML = '<div class="info-text" style="padding:15px;text-align:center;">' + (activeStatus === 'aktif' ? '✅ Tidak ada yang perlu dikerjakan atau dicetak. Permintaan yang sudah selesai dan dicetak ada di tab 🗄️ Arsip.' : 'Tidak ada permintaan') + '</div>';
             return;
         }
 
@@ -430,7 +434,7 @@ const NS = GP.mods.perm = {};
                 <td>${qtyDisetujuiHtml(r)}</td>
                 ${isAdminUser ? `<td>${stokHtml(r)}</td>` : ''}
                 <td>${fmtTanggal(r.tanggal_dibutuhkan)}</td>
-                <td class="catatan">${esc(r.catatan || '-')}</td>
+                <td class="catatan">${esc(catBersih(r.catatan) || '-')}</td>
                 <td><span class="status-badge status-${esc(String(r.status).toLowerCase())}">${STATUS_LABEL[r.status] || esc(r.status)}</span>${alasan}</td>
                 <td>${aksiHtml(r)}</td>
             </tr>`;
@@ -739,7 +743,7 @@ const NS = GP.mods.perm = {};
         }
         if (partial) {
             const baru = { pi_id: r.pi_id, detail_id: r.detail_id, no_pi: r.no_pi, brand: r.brand, jenis: r.jenis, qty_diminta: sisaP, approved_qty: sisaP, tanggal_dibutuhkan: r.tanggal_dibutuhkan,
-                catatan: (r.catatan ? r.catatan + ' · ' : '') + `Sisa pengiriman partial dari #${r.id}`, status: 'DISETUJUI', requested_by: r.requested_by, batch_id: r.batch_id, approved_by: r.approved_by, approved_at: r.approved_at, parent_id: r.id };
+                catatan: (catBersih(r.catatan) ? catBersih(r.catatan) + ' · ' : '') + `Sisa pengiriman partial dari #${r.id}`, status: 'DISETUJUI', requested_by: r.requested_by, batch_id: r.batch_id, approved_by: r.approved_by, approved_at: r.approved_at, parent_id: r.id };
             let i2 = await sb.from('permintaan_produksi').insert([baru]);
             if (i2.error && /parent_id/.test(i2.error.message || '')) { delete baru.parent_id; i2 = await sb.from('permintaan_produksi').insert([baru]); }
             if (i2.error) alert('⚠️ Pengiriman ' + fmt(qty) + ' tercatat, tetapi sisa ' + fmt(sisaP) + ' gagal dibuat otomatis: ' + i2.error.message + '\nBuat permintaan sisa secara manual.');
@@ -798,7 +802,7 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         const cs=w.getComputedStyle(hs[0]); const avail=hs[0].clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-3;
         let sc=1; fs.forEach(f=>{ if(f.offsetHeight>avail) sc=Math.min(sc,avail/f.offsetHeight); });
         if(sc<1) fs.forEach(f=>{ f.style.transformOrigin='top left'; f.style.transform='scale('+sc+')'; f.style.width=(100/sc)+'%'; }); }catch(e){} }
-    function cetakBukti(id) {
+    async function cetakBukti(id) {
         const r = allRequests.find(x => x.id === id); if (!r) return;
         let g = grupBukti(r);
         {   // item lain dari PI & peminta yang sama tapi diserahkan di hari lain -> tawarkan dicetak gabungan
@@ -821,14 +825,14 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         const baris = g.map((x, i) => {
             const sp = sisaPartial(x), rt = retMap[x.id] || {};
             const ket = [x.qty_diberikan !== x.qty_diminta ? (sp > 0 ? 'PARTIAL, sisa ' + fmt(sp) + ' menyusul' : 'berbeda dari permintaan') : 'sesuai', rt.NG ? 'NG ' + fmt(rt.NG) : '', rt.KURANG ? 'kurang ' + fmt(rt.KURANG) : ''].filter(Boolean).join(' · ');
-            return `<tr><td>${i + 1}</td><td style="text-align:left">${esc(x.jenis)}</td><td>${fmt(x.qty_diminta)}</td><td>${fmt(x.approved_qty)}</td><td><b>${fmt(x.qty_diberikan)}</b></td><td style="text-align:left;font-size:9px">${esc(ket)}</td><td class="isi"></td><td class="isi"></td></tr>`;
+            return `<tr><td>${i + 1}</td><td style="text-align:left">${esc(x.jenis)}</td><td>${fmt(x.qty_diminta)}</td><td>${fmt(x.approved_qty)}</td><td><b>${fmt(x.qty_diberikan)}</b></td><td style="text-align:left;font-size:9px">${esc(ket)}</td><td class="isi"></td><td class="isi"></td><td class="isi" style="width:22%"></td></tr>`;
         }).join('');
         const kecil = g.length > 7 ? ' style="font-size:9px"' : '';
         const hal = (label, warna) => `<div class="hal"><div class="fit"><div class="hd"><div><b class="firma">THE ROLLING PAPER COMPANY</b><br><span class="jdl">BUKTI SERAH TERIMA BARANG KE PRODUKSI</span></div><div class="lbl" style="color:${warna};border-color:${warna};">${label}</div></div>
             <div class="nomor">No. ${no} &nbsp;|&nbsp; ${esc(waktuTxt)}</div>
             <div class="info"><b>PI:</b> ${esc(r.no_pi)} &nbsp;&nbsp; <b>Brand:</b> ${esc(brands)}</div>${ket ? '<div class="info"><b>Keterangan:</b> ' + esc(ket) + '</div>' : ''}
-            <table class="items"${kecil}><thead><tr><th>No</th><th>Barang / Jenis</th><th>Diminta</th><th>Disetujui</th><th>DISERAHKAN</th><th>Keterangan</th><th>Diterima</th><th>NG/Kurang</th></tr></thead><tbody>${baris}</tbody>
-            <tfoot><tr><td colspan="4" style="text-align:right"><b>Total diserahkan</b></td><td><b>${fmt(total)}</b></td><td colspan="3"></td></tr></tfoot></table>
+            <table class="items"${kecil}><thead><tr><th>No</th><th>Barang / Jenis</th><th>Diminta</th><th>Disetujui</th><th>DISERAHKAN</th><th>Keterangan</th><th>Diterima</th><th>NG/Kurang</th><th>Catatan Produksi</th></tr></thead><tbody>${baris}</tbody>
+            <tfoot><tr><td colspan="4" style="text-align:right"><b>Total diserahkan</b></td><td><b>${fmt(total)}</b></td><td colspan="4"></td></tr></tfoot></table>
             <div class="kond">Hitung &amp; cek kondisi saat serah terima, isi kolom <b>Diterima</b> dan <b>NG/Kurang</b>. Jika ada NG atau kekurangan, ajukan di aplikasi menu <b>Return Produksi</b> dengan menyebut <b>${no}</b>.</div>
             <div class="kond" style="min-height:26px"><b>Catatan / kejanggalan dari Leader Produksi:</b> ${catLeaderOf(g) ? esc(catLeaderOf(g)) : '<br><br>'}</div>
             <div class="ttd"><div class="tb"><div>Diserahkan (Gudang)</div><div style="height:42px"></div><div class="tl"></div><b>${esc(namaPendek(r.processed_by))}</b></div>
@@ -844,6 +848,7 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${no}</title><style>${css}</style></head><body><div class="lembar">${hal('ASLI - arsip Gudang', '#1e3a8a')}${hal('SALINAN - Leader Produksi', '#166534')}</div></body></html>`);
         w.document.close(); setTimeout(() => { fitNota(w); w.print(); }, 300);
         addLog('CETAK BUKTI PRODUKSI', `${no} (${g.length} item) oleh ${currentUserEmail}`);
+        if (isAdminUser) { await tandaiGrup(g, '🖨️ dicetak'); await loadDaftarPermintaan(); }
     }
 
     function hapusEditing() { return hapusPermintaan(editingId); }
@@ -902,7 +907,7 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         if (upd.error || !upd.data || !upd.data.length) { alert('Gagal memperbarui permintaan' + (upd.error ? ': ' + upd.error.message : ' (status sudah berubah)')); await loadDaftarPermintaan(); return; }
         if (partial) {
             const baru = { pi_id: r.pi_id, detail_id: r.detail_id, no_pi: r.no_pi, brand: r.brand, jenis: r.jenis, qty_diminta: sisaP, approved_qty: sisaP, tanggal_dibutuhkan: r.tanggal_dibutuhkan,
-                catatan: (r.catatan ? r.catatan + ' · ' : '') + `Sisa pengiriman partial dari #${r.id}`, status: 'DISETUJUI', requested_by: r.requested_by, batch_id: r.batch_id, approved_by: r.approved_by || user.email, approved_at: r.approved_at || new Date().toISOString(), parent_id: r.id };
+                catatan: (catBersih(r.catatan) ? catBersih(r.catatan) + ' · ' : '') + `Sisa pengiriman partial dari #${r.id}`, status: 'DISETUJUI', requested_by: r.requested_by, batch_id: r.batch_id, approved_by: r.approved_by || user.email, approved_at: r.approved_at || new Date().toISOString(), parent_id: r.id };
             let i2 = await sb.from('permintaan_produksi').insert([baru]);
             if (i2.error && /parent_id/.test(i2.error.message || '')) { delete baru.parent_id; i2 = await sb.from('permintaan_produksi').insert([baru]); }
             if (i2.error) alert('⚠️ Permintaan ditutup, tetapi sisa ' + fmt(sisaP) + ' gagal dibuat otomatis: ' + i2.error.message + '\nBuat permintaan sisa secara manual.');
@@ -957,6 +962,64 @@ async function catatLeader(id) {
 }
 NS.catatLeader = catatLeader;
 
+/* ===== Penanda cetak/arsip + tab + ringkasan per PI ===== */
+const PRINT_RE = /\[(🖨️ dicetak|🗄️ arsip) ([^\]]*)\]/;
+const catBersih = t => String(t || '').replace(/\s*\[(?:🖨️ dicetak|🗄️ arsip|⚠️ Leader:)[^\]]*\]/g, '').trim();
+const sudahCetak = r => PRINT_RE.test(String(r.catatan || ''));
+const manualTutup = r => String(r.catatan || '').includes('[dikirim manual]');
+const arsipOtomatis = r => r.status === 'SELESAI' && (sudahCetak(r) || manualTutup(r));
+function lolosK(r, k) {
+    if (k === 'all') return true;
+    if (k === 'aktif') return r.status === 'PENDING' || r.status === 'DISETUJUI' || (r.status === 'SELESAI' && !arsipOtomatis(r));
+    if (k === 'cetak') return r.status === 'SELESAI' && !arsipOtomatis(r);
+    if (k === 'arsip') return arsipOtomatis(r);
+    return r.status === k;
+}
+const lolosTab = r => lolosK(r, activeStatus);
+function cetakNote(r) {
+    if (r.status !== 'SELESAI' || manualTutup(r)) return '';
+    const m = PRINT_RE.exec(String(r.catatan || ''));
+    if (m) return `<div class="sub" style="color:#15803d;">${m[1] === '🖨️ dicetak' ? '🖨️ Sudah dicetak' : '🗄️ Diarsipkan'} ${esc(m[2])}</div>`;
+    return `<div style="margin-top:5px"><span style="display:inline-block;background:#fff7ed;border:1.5px solid #fb923c;color:#c2410c;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:700;white-space:nowrap">🖨️ BELUM DICETAK</span> <button type="button" class="btn-small" onclick="GP.mods.perm.arsipkan(${r.id})">🗄️ Arsipkan</button></div>`;
+}
+async function tandaiGrup(g, jenis) {
+    const stamp = new Date().toLocaleString('id-ID', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    for (const x of g) {
+        if (PRINT_RE.test(String(x.catatan || ''))) continue;
+        const baru = (String(x.catatan || '') + ' [' + jenis + ' ' + stamp + ']').trim();
+        const { error } = await sb.from('permintaan_produksi').update({ catatan: baru }).eq('id', x.id);
+        if (!error) x.catatan = baru;
+    }
+}
+async function arsipkan(id) {
+    const r = allRequests.find(x => x.id === id); if (!r) return;
+    const g = grupBukti(r);
+    if (!confirm(`Arsipkan PI ${r.no_pi} (${g.length} item) TANPA dicetak?\n\nBarisnya pindah ke tab 🗄️ Arsip. Anda masih bisa mencetak Bukti-nya dari sana.`)) return;
+    await tandaiGrup(g, '🗄️ arsip'); addLog('ARSIP PERMINTAAN', `${r.no_pi} (${g.length} item)`); await loadDaftarPermintaan();
+}
+let piQty = {};
+function filterPI(no) { const el = document.getElementById('searchReq'); if (el) el.value = no; activeStatus = 'all'; renderDaftar(); }
+function ringkasanPI() {
+    const per = {};
+    allRequests.filter(r => r.status !== 'DITOLAK' && r.status !== 'DIBATALKAN').forEach(r => { (per[r.detail_id] = per[r.detail_id] || []).push(r); });
+    const kartu = Object.values(per).filter(L => L.some(r => lolosK(r, 'aktif'))).map(L => {
+        const r0 = L[0], qpi = Number(piQty[r0.detail_id] || 0);
+        const serah = L.filter(r => r.status === 'SELESAI').reduce((a, r) => a + (r.qty_diberikan || 0), 0);
+        const tunggu = L.filter(r => r.status === 'PENDING').reduce((a, r) => a + (r.qty_diminta || 0), 0) + L.filter(r => r.status === 'DISETUJUI').reduce((a, r) => a + (r.approved_qty || r.qty_diminta || 0), 0);
+        const belumCetak = [...new Set(L.filter(r => r.status === 'SELESAI' && !arsipOtomatis(r)).map(r => bstNo(r)))].length;
+        const dasar = Math.max(qpi, serah + tunggu, 1), sisa = Math.max(0, qpi - serah - tunggu);
+        const p = v => Math.round(v / dasar * 1000) / 10;
+        const penuh = qpi > 0 && serah >= qpi;
+        return { t: Math.max(...L.map(r => new Date(r.created_at).getTime())), h: `<div onclick="GP.mods.perm.filterPI('${esc(String(r0.no_pi)).replace(/'/g, '')}')" style="cursor:pointer;border:1px solid ${penuh ? '#86efac' : '#e2e8f0'};background:${penuh ? '#f0fdf4' : '#fff'};border-radius:10px;padding:10px;margin-bottom:8px">
+            <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><b>${esc(r0.no_pi)}</b> <span style="color:#475569">${esc(r0.brand)} | ${esc(r0.jenis)}</span></div><div>${qpi ? 'Qty PI <b>' + fmt(qpi) + '</b>' : ''}${penuh ? ' <span style="color:#15803d;font-weight:700">✅ TERPENUHI</span>' : ''}</div></div>
+            <div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:#e2e8f0;margin:6px 0"><div style="width:${p(serah)}%;background:#16a34a" title="Diserahkan"></div><div style="width:${p(tunggu)}%;background:#f59e0b" title="Menunggu/diproses"></div></div>
+            <div style="font-size:12.5px;line-height:1.6">✅ Sudah diserahkan <b>${fmt(serah)}</b>${qpi ? ' (' + Math.round(serah / qpi * 100) + '%)' : ''} &nbsp;·&nbsp; ⏳ Menunggu <b>${fmt(tunggu)}</b>${qpi ? ' &nbsp;·&nbsp; ◻️ Sisa belum diminta <b>' + fmt(sisa) + '</b>' : ''}${belumCetak ? ' &nbsp;·&nbsp; <span style="color:#c2410c;font-weight:700">🖨️ ' + belumCetak + ' nota belum dicetak</span>' : ''}</div></div>` };
+    }).sort((a, b) => b.t - a.t);
+    if (!kartu.length) return '';
+    return `<details open style="margin-bottom:12px"><summary style="cursor:pointer;font-weight:700;margin-bottom:6px">📊 Ringkasan per PI / barang (${kartu.length}) <span style="font-weight:400;color:#64748b;font-size:12px">— klik kartu untuk melihat semua permintaannya</span></summary>${kartu.map(x => x.h).join('')}</details>`;
+}
+NS.arsipkan = arsipkan; NS.filterPI = filterPI;
+
 async function init(){
   currentUserEmail = GP.me.email; isAdminUser = !!GP.me.admin;
   await loadHalaman();
@@ -1007,6 +1070,12 @@ NS.editSelesai = editSelesai;
 NS.catLeaderOf = catLeaderOf;
 NS.catLeaderTxt = catLeaderTxt;
 NS.catatLeader = catatLeader;
+NS.lolosK = lolosK;
+NS.cetakNote = cetakNote;
+NS.tandaiGrup = tandaiGrup;
+NS.arsipkan = arsipkan;
+NS.filterPI = filterPI;
+NS.ringkasanPI = ringkasanPI;
 NS.mount = async function(host){
   host.innerHTML = "<div class=\"gm-perm\"><div id=\"gpMain\">" + "" + "</div>\n<div id=\"editModal\" class=\"modal\">\n    <div class=\"modal-content\">\n        <h3>\u270f\ufe0f Edit Permintaan</h3>\n        <div id=\"editInfo\" class=\"info-text\"></div>\n        <div id=\"editMsg\" style=\"margin-top:8px;\"></div>\n\n        <label id=\"editQtyLabel\" style=\"font-size:13px;display:block;margin-top:8px;\">Jumlah diminta</label>\n        <input type=\"number\" id=\"editQty\" min=\"1\">\n        <div id=\"editBatas\" class=\"info-text\"></div>\n\n        <label style=\"font-size:13px;display:block;margin-top:8px;\">Tanggal dibutuhkan</label>\n        <input type=\"date\" id=\"editTanggal\">\n\n        <label style=\"font-size:13px;display:block;margin-top:8px;\">Catatan</label>\n        <textarea id=\"editCatatan\" placeholder=\"Catatan (opsional)\"></textarea>\n\n        <div class=\"modal-footer\">\n            <button type=\"button\" id=\"btnHapusEdit\" class=\"btn-hapus-modal\" onclick=\"GP.mods.perm.hapusEditing()\">\ud83d\uddd1\ufe0f Hapus</button>\n            <button type=\"button\" class=\"btn-batal-modal\" onclick=\"GP.mods.perm.tutupEdit()\">Batal</button>\n            <button type=\"button\" onclick=\"GP.mods.perm.simpanEdit()\">\ud83d\udcbe Simpan Perubahan</button>\n        </div>\n    </div>\n</div>\n\n</div>";
   
