@@ -770,23 +770,26 @@ const NS = GP.mods.perm = {};
             ? `<div class="sub" style="color:#166534;">✅ Diterima ${esc(namaPendek(r.diterima_oleh))} · ${fmtWaktu(r.diterima_at)}</div>`
             : `<div class="sub" style="color:#b45309;">⏳ Belum dikonfirmasi penerima</div>`;
         const belum = g.filter(x => !x.diterima_at).length;
+        const btnCat = (r.diterima_at && (own || isAdminUser)) ? ` <button class="btn-small btn-edit" onclick="GP.mods.perm.catatLeader(${r.id})">📝 Catatan</button>` : '';
         const btnTerima = (!r.diterima_at && (own || isAdminUser)) ? `<button class="btn-small btn-proses" onclick="GP.mods.perm.terimaPermintaan(${r.id})">✅ Terima${g.length > 1 ? ' semua (' + belum + ' item)' : ' barang'}</button>` : '';
         return `<div style="white-space:normal;">
             <div class="sub">${bstNo(r)}${g.length > 1 ? ' · ' + g.length + ' item' : ''} · diserahkan ${fmtWaktu(r.processed_at)}${r.processed_by ? ' oleh ' + esc(namaPendek(r.processed_by)) : ''}</div>
-            ${trm}${partTxt}${retTxt}${String(r.catatan || '').includes(MANUAL_TAG) ? '<div class="sub" style="color:#475569;">✋ Dikirim manual (tercatat lewat Barang Keluar)</div>' : ''}
-            <div style="margin-top:4px;white-space:nowrap;">${btnTerima} <button class="btn-small btn-edit" onclick="GP.mods.perm.cetakBukti(${r.id})">🖨️ Bukti${g.length > 1 ? ' (' + g.length + ' item)' : ''}</button>${isAdminUser ? ' <button class="btn-small btn-edit" onclick="GP.mods.perm.editSelesai(' + r.id + ')" title="Ubah jumlah (salah input)">✏️ Edit jumlah</button>' : ''}</div></div>`;
+            ${trm}${catLeaderTxt(r)}${partTxt}${retTxt}${String(r.catatan || '').includes(MANUAL_TAG) ? '<div class="sub" style="color:#475569;">✋ Dikirim manual (tercatat lewat Barang Keluar)</div>' : ''}
+            <div style="margin-top:4px;white-space:nowrap;">${btnTerima}${btnCat} <button class="btn-small btn-edit" onclick="GP.mods.perm.cetakBukti(${r.id})">🖨️ Bukti${g.length > 1 ? ' (' + g.length + ' item)' : ''}</button>${isAdminUser ? ' <button class="btn-small btn-edit" onclick="GP.mods.perm.editSelesai(' + r.id + ')" title="Ubah jumlah (salah input)">✏️ Edit jumlah</button>' : ''}</div></div>`;
     }
     async function terimaPermintaan(id) {
         const r = allRequests.find(x => x.id === id); if (!r) return;
         const g = grupBukti(r).filter(x => !x.diterima_at);
         const daftar = g.map(x => `• ${x.jenis}: ${fmt(x.qty_diberikan)}`).join('\n');
         if (!confirm(`Konfirmasi: kamu SUDAH MENERIMA barang berikut (PI ${r.no_pi})?\n\n${daftar}\n\nHitung dulu barangnya. Kalau ada yang NG atau kurang, ajukan di menu Return Produksi setelah ini.`)) return;
+        const catLeader = prompt('Ada kejanggalan pada barang yang diterima?\n(mis. jumlah kurang, ada NG, salah jenis/ukuran)\n\nTulis di sini, atau kosongkan kalau semuanya sesuai:', ''); if (catLeader === null) return;
         let gagal = '';
         for (const x of g) {
             const { error } = await sb.rpc('terima_permintaan_produksi', { p_id: x.id });
             if (error) { gagal = error.message; break; }
         }
         if (gagal) { alert('❌ ' + gagal + '\n\nKalau pesannya "function ... not found", jalankan dulu file supabase_gudang_serah_produksi.sql di Supabase Gudang Pro.'); await loadDaftarPermintaan(); return; }
+        if (String(catLeader || '').trim()) { for (const x of g) { const c = await sb.rpc('catat_kejanggalan_produksi', { p_id: x.id, p_teks: catLeader }); if (c.error) { alert('Barang tercatat DITERIMA, tapi catatan gagal disimpan: ' + c.error.message + '\n\nJalankan dulu tambahan SQL di supabase_gudang_serah_produksi.sql (Supabase Gudang Pro).'); break; } } }
         addLog('TERIMA BARANG PRODUKSI', `${currentUserEmail} menerima ${g.length} item PI ${r.no_pi} (${bstNo(r)})`);
         showToast('Penerimaan barang tercatat', 'success');
         await loadDaftarPermintaan();
@@ -827,6 +830,7 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
             <table class="items"${kecil}><thead><tr><th>No</th><th>Barang / Jenis</th><th>Diminta</th><th>Disetujui</th><th>DISERAHKAN</th><th>Keterangan</th><th>Diterima</th><th>NG/Kurang</th></tr></thead><tbody>${baris}</tbody>
             <tfoot><tr><td colspan="4" style="text-align:right"><b>Total diserahkan</b></td><td><b>${fmt(total)}</b></td><td colspan="3"></td></tr></tfoot></table>
             <div class="kond">Hitung &amp; cek kondisi saat serah terima, isi kolom <b>Diterima</b> dan <b>NG/Kurang</b>. Jika ada NG atau kekurangan, ajukan di aplikasi menu <b>Return Produksi</b> dengan menyebut <b>${no}</b>.</div>
+            <div class="kond" style="min-height:26px"><b>Catatan / kejanggalan dari Leader Produksi:</b> ${catLeaderOf(g) ? esc(catLeaderOf(g)) : '<br><br>'}</div>
             <div class="ttd"><div class="tb"><div>Diserahkan (Gudang)</div><div style="height:42px"></div><div class="tl"></div><b>${esc(namaPendek(r.processed_by))}</b></div>
             <div class="tb"><div>Diterima (Leader Produksi)</div><div style="height:42px"></div><div class="tl"></div><b>${esc(namaPendek(diterimaOleh || r.requested_by))}</b>${semuaTerima && diterimaAt ? `<div style="font-size:9px">Konfirmasi di aplikasi ${esc(fmtWaktu(diterimaAt))}</div>` : ''}</div></div>
             <div class="ft">Dicetak ${new Date().toLocaleString('id-ID')}</div></div></div>`;
@@ -936,6 +940,23 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         await loadDaftarPermintaan();
     }
 
+/* ===== Catatan kejanggalan dari Leader Produksi (disimpan di kolom catatan sebagai [⚠️ Leader: ...]) ===== */
+const CAT_RE = /\[⚠️ Leader: ([^\]]*)\]/;
+function catLeaderOf(g) { for (const x of g) { const m = CAT_RE.exec(String(x.catatan || '')); if (m) return m[1]; } return ''; }
+function catLeaderTxt(r) { const t = catLeaderOf(grupBukti(r)); return t ? `<div class="sub" style="color:#b91c1c;font-weight:600;white-space:normal;">⚠️ Catatan Leader: ${esc(t)}</div>` : ''; }
+async function catatLeader(id) {
+  const r = allRequests.find(x => x.id === id); if (!r) return;
+  const g = grupBukti(r);
+  const t = prompt('Catatan kejanggalan barang yang diterima (kosongkan untuk menghapus catatan):', catLeaderOf(g)); if (t === null) return;
+  for (const x of g) {
+    const { error } = await sb.rpc('catat_kejanggalan_produksi', { p_id: x.id, p_teks: t });
+    if (error) { alert('❌ ' + error.message + '\n\nKalau pesannya "function ... not found", jalankan dulu tambahan SQL di supabase_gudang_serah_produksi.sql (Supabase Gudang Pro).'); return; }
+  }
+  addLog('CATATAN LEADER PRODUKSI', `${currentUserEmail} PI ${r.no_pi} (${bstNo(r)}): ${t || '(dihapus)'}`);
+  showToast('Catatan tersimpan', 'success'); await loadDaftarPermintaan();
+}
+NS.catatLeader = catatLeader;
+
 async function init(){
   currentUserEmail = GP.me.email; isAdminUser = !!GP.me.admin;
   await loadHalaman();
@@ -983,6 +1004,9 @@ NS.manualBelumTerhubung = manualBelumTerhubung;
 NS.manualNote = manualNote;
 NS.kirimManual = kirimManual;
 NS.editSelesai = editSelesai;
+NS.catLeaderOf = catLeaderOf;
+NS.catLeaderTxt = catLeaderTxt;
+NS.catatLeader = catatLeader;
 NS.mount = async function(host){
   host.innerHTML = "<div class=\"gm-perm\"><div id=\"gpMain\">" + "" + "</div>\n<div id=\"editModal\" class=\"modal\">\n    <div class=\"modal-content\">\n        <h3>\u270f\ufe0f Edit Permintaan</h3>\n        <div id=\"editInfo\" class=\"info-text\"></div>\n        <div id=\"editMsg\" style=\"margin-top:8px;\"></div>\n\n        <label id=\"editQtyLabel\" style=\"font-size:13px;display:block;margin-top:8px;\">Jumlah diminta</label>\n        <input type=\"number\" id=\"editQty\" min=\"1\">\n        <div id=\"editBatas\" class=\"info-text\"></div>\n\n        <label style=\"font-size:13px;display:block;margin-top:8px;\">Tanggal dibutuhkan</label>\n        <input type=\"date\" id=\"editTanggal\">\n\n        <label style=\"font-size:13px;display:block;margin-top:8px;\">Catatan</label>\n        <textarea id=\"editCatatan\" placeholder=\"Catatan (opsional)\"></textarea>\n\n        <div class=\"modal-footer\">\n            <button type=\"button\" id=\"btnHapusEdit\" class=\"btn-hapus-modal\" onclick=\"GP.mods.perm.hapusEditing()\">\ud83d\uddd1\ufe0f Hapus</button>\n            <button type=\"button\" class=\"btn-batal-modal\" onclick=\"GP.mods.perm.tutupEdit()\">Batal</button>\n            <button type=\"button\" onclick=\"GP.mods.perm.simpanEdit()\">\ud83d\udcbe Simpan Perubahan</button>\n        </div>\n    </div>\n</div>\n\n</div>";
   
