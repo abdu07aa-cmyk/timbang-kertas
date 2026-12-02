@@ -465,7 +465,7 @@
             if (!bb) { alert('Berat per bundle belum diisi, jadi box belum bisa dihitung.'); return; }
         }
         const bundlesDesimal = beratBersih / bb;
-        const bundlesBulat = Math.ceil(Math.round(bundlesDesimal * 1e6) / 1e6);
+        const bundlesAsli = Math.ceil(Math.round(bundlesDesimal * 1e6) / 1e6), pctB = bonusPersen(), bundlesBulat = bundlesBonus(bundlesDesimal);
 
         const { data: cur } = cepat ? { data: null } : await supabase.from('ditimbang_per_permintaan').select('bundles,jumlah_box').eq('permintaan_id', pmId);
         const sudah = (cur && cur[0] && cur[0].bundles) || 0, nBox = (cur && cur[0] && cur[0].jumlah_box) || 0;
@@ -478,7 +478,7 @@
             !confirm(`⚠️ TARGET SUDAH TERCAPAI (${sudah} dari ${r.qty_minta} bundle).\nBox tambahan ini akan membuat hasil melebihi permintaan. Biasanya sudah tidak perlu menimbang lagi — langsung buat nota.\nTetap simpan box ini?`)) return;
 
         $('beratBersih').innerHTML = beratBersih.toFixed(4);
-        $('jumlahBundles').innerHTML = bundlesBulat;
+        $('jumlahBundles').innerHTML = bundlesBulat + (pctB > 0 ? ` <small style="font-size:.7em;color:#15803d">(timbang ${bundlesAsli} + bonus ${pctB}%)</small>` : '');
         $('hasilCard').style.display = "block";
 
         const dataToSave = {
@@ -496,7 +496,7 @@
         if (error) { showStatus('❌ Gagal: ' + error.message, 'error'); alert('Gagal simpan! ' + error.message); }
         else {
             showStatus(cepat ? `✅ Tersimpan (timbang cepat): ${bundlesBulat} bundle` : `✅ Box ke-${nBox + 1} tersimpan: ${bundlesBulat} bundle → total ${sudah + bundlesBulat} / ${r.qty_minta}${sudah + bundlesBulat >= r.qty_minta ? ' ✅ TARGET TERCAPAI' : ''}`, 'success');
-            catatLog('TIMBANG', `PI ${r.no_pi} ${size} ${gsm}gsm ${leaves}lv ${jenis} = ${bundlesBulat} bundle ${cepat ? '(timbang cepat)' : '(permintaan #' + pmId + ')'}`);
+            catatLog('TIMBANG', `PI ${r.no_pi} ${size} ${gsm}gsm ${leaves}lv ${jenis} = ${bundlesBulat} bundle (timbang asli ${bundlesAsli} + bonus ${pctB}%) ${cepat ? '(timbang cepat)' : '(permintaan #' + pmId + ')'}`);
             $('berat').value = ''; $('berat').focus();
             currentPage = 1; currentSearch = ""; $('searchInput').value = "";
             await loadPermintaanOptions();
@@ -603,6 +603,11 @@
 
     const EDIT_SPEC = ['editNoPo', 'editJenis', 'editWm', 'editSize', 'editGsm', 'editLeaves'];
     $('editNoPo').addEventListener('change', () => { const p = findPI($('editNoPo').value); if (p && p.brand !== '-') $('editBrand').value = p.brand; });
+    function bonusPersen() { let v = 3; try { const s = localStorage.getItem('tb_bonus_pct'); if (s !== null && s !== '') v = parseFloat(s); } catch (e) { } return v >= 0 && v <= 20 ? v : 3; }
+    function bundlesBonus(des) { const p = bonusPersen(); return Math.ceil(Math.round(des * (1 + p / 100) * 1e6) / 1e6); }
+    (function () { const b = $('berat'); if (!b || $('bonusPct')) return; const w = document.createElement('div'); w.style.cssText = 'margin-top:8px;padding:8px 10px;border:1.5px dashed #16a34a;border-radius:10px;background:#f0fdf4;font-size:13px;';
+        w.innerHTML = '🎁 <b>Bonus estimasi untuk produksi</b> <input type="number" id="bonusPct" step="0.5" min="0" max="20" style="width:70px;display:inline-block;margin:0 4px" inputmode="decimal"> % <div class="hint" style="margin-top:4px">Jumlah bundle yang dicatat = hasil timbang + bonus ini (mis. 3000 + 3% = 3090). Isi 0 jika tidak ada bonus.</div>';
+        b.insertAdjacentElement('afterend', w); const i = $('bonusPct'); i.value = bonusPersen(); i.addEventListener('change', () => { let v = parseFloat(i.value); if (!(v >= 0 && v <= 20)) v = 3; i.value = v; try { localStorage.setItem('tb_bonus_pct', String(v)); } catch (e) { } }); })();
     function hitungEdit() {
         const berat = parseFloat($('editBerat').value), layer = parseInt($('editLayer').value) || 0;
         const size = $('editSize').value, gsm = $('editGsm').value, lv = $('editLeaves').value, jenis = $('editJenis').value;
@@ -614,12 +619,12 @@
         const bb = beratBundleKG(size, gsm, lv, jenis);
         if (!bb) return kosong('Berat bundle untuk spesifikasi ini belum terdaftar (isi saat membuat Permintaan Kertas)');
         const des = bersih / bb;
-        return { ok: true, bersih, des, bundles: Math.ceil(Math.round(des * 1e6) / 1e6) };
+        return { ok: true, bersih, des, bundles: bundlesBonus(des), asli: Math.ceil(Math.round(des * 1e6) / 1e6) };
     }
     function previewEdit() {
         const r = hitungEdit(), el = $('editHasil');
         el.className = 'hint ' + (r.ok ? 'ok' : 'bad');
-        el.innerHTML = r.ok ? `⚖️ Berat bersih: <b>${r.bersih.toFixed(4)} kg</b><br>📦 Jumlah bundles (otomatis, dibulatkan ke atas): <b style="font-size:1.2rem">${r.bundles}</b>` : '⚠️ ' + r.msg;
+        el.innerHTML = r.ok ? `⚖️ Berat bersih: <b>${r.bersih.toFixed(4)} kg</b><br>📦 Jumlah bundles (otomatis, dibulatkan ke atas): <b style="font-size:1.2rem">${r.bundles}</b>${bonusPersen() > 0 ? ` <small>(timbang ${r.asli} + bonus ${bonusPersen()}%)</small>` : ''}` : '⚠️ ' + r.msg;
     }
     ['editBerat', 'editLayer', 'editBox', 'editJenis', 'editSize', 'editGsm', 'editLeaves'].forEach(id => { $(id).addEventListener('input', previewEdit); $(id).addEventListener('change', previewEdit); });
     function editData(id) {
@@ -900,7 +905,7 @@
     // ========== PERMINTAAN (Admin buat, Leader proses) ==========
 
     // ===== PI dari menu Input PI (Gudang Pro) — Timbangan disinkronkan otomatis =====
-    let gpPi = [], gpItems = [], gpAt = 0, gpErr = '';
+    let gpPi = [], gpItems = [], gpAt = 0, gpErr = '', gpSkip = [];
     const U = x => String(x == null ? '' : x).trim().toUpperCase();
     // Nama kertas Timbangan dikenali otomatis dari isian Paper/Jenis di Input PI (mis. "PAPER VELIN 13GSM" -> Velin)
     function kertasNama(paper, jenis) {
@@ -925,6 +930,7 @@
         return String(s || '').trim();
     }
     window.GP.sizeNama = sizeNama;
+    function leavesDari(d) { if (Number(d.leaves) > 0) return Number(d.leaves); const m = (U(d.paper) + ' ' + U(d.jenis)).match(/(\d{1,3})\s*(LEAVES|LEAF|LVS|LV)\b/); return m ? Number(m[1]) : 0; }
     function gsmDari(d) { if (Number(d.gsm) > 0) return Number(d.gsm); const m = (U(d.jenis) + ' ' + U(d.paper)).match(/(\d{1,3})\s*GSM/); return m ? Number(m[1]) : 0; }
     window.GP.kertasNama = kertasNama; window.GP.gsmDari = gsmDari;
     const gKertas = d => kertasNama(d.paper, d.jenis);
@@ -936,7 +942,11 @@
         const d = await fetchAll(() => window.sbG.from('pi_detail').select('id,pi_id,brand,jenis,paper,size,qty_pi,gsm,leaves,watermark,qty_bundle').order('id'));
         if (h.error || d.error) { gpErr = (h.error || d.error).message; gpPi = []; gpItems = []; return; }
         gpErr = ''; gpAt = Date.now();
-        gpItems = (d.data || []).map(x => ({ ...x, size: sizeNama(x.size), gsm: gsmDari(x), qty_bundle: x.qty_bundle || x.qty_pi })).filter(x => x.gsm > 0 && x.leaves > 0 && x.qty_bundle > 0 && x.size && kertasKenal(x));
+        const semuaG = (d.data || []).map(x => ({ ...x, size: sizeNama(x.size), gsm: gsmDari(x), leaves: leavesDari(x), qty_bundle: x.qty_bundle || x.qty_pi }));
+        const alasan = x => { const a = []; if (!kertasKenal(x)) a.push('Jenis/Paper bukan jenis kertas yang dikenal Timbangan'); if (!(x.gsm > 0)) a.push('GSM belum terisi'); if (!(x.leaves > 0)) a.push('Leaves belum terisi'); if (!x.size) a.push('Size kosong'); if (!(x.qty_bundle > 0)) a.push('Qty kosong'); return a; };
+        gpItems = semuaG.filter(x => !alasan(x).length);
+        const hdrAktif = new Set((h.data || []).map(p => p.id));
+        gpSkip = semuaG.filter(x => hdrAktif.has(x.pi_id) && alasan(x).length).map(x => { const p = (h.data || []).find(q => q.id === x.pi_id); return { pi: p ? p.no_pi : '?', brand: x.brand, jenis: x.jenis, paper: x.paper, why: alasan(x) }; });
         gpItems.forEach(x => { x.qty_bundle = Number(x.qty_bundle); });
         const ok = new Set(gpItems.map(x => x.pi_id));
         gpPi = (h.data || []).filter(p => ok.has(p.id));
@@ -957,7 +967,13 @@
         el.innerHTML = '<option value="">— pilih PI & item kertas —</option>' + ds.map(d => { const p = gpPi.find(x => x.id === d.pi_id); return `<option value="${d.id}">${esc(p ? p.no_pi : '')} · ${esc(gpLabel(d))}</option>`; }).join('');
         if (ds.some(d => String(d.id) === prev)) el.value = prev;
         $('pmPiHint').className = 'hint';
-        $('pmPiHint').textContent = gpErr ? '❌ Gagal mengambil PI dari Input PI: ' + gpErr + ' (sudah menjalankan SQL kolom kertas di Gudang Pro?)' : (ds.length ? '' : '📭 Belum ada item kertas. Item tampil jika Jenis/Paper-nya memuat nama jenis kertas (mis. Velin, Bleached) dan Size, Leaves, serta GSM (boleh dari tulisan "13GSM") sudah terisi di Input PI. Item lain (booklet, display, dll) memang tidak ditampilkan.');
+        const hidTerpenuhi = gpItems.filter(d => !gpBuka(d));
+        const infoSkip = (gpSkip.length || hidTerpenuhi.length) ? '<details style="margin-top:6px"><summary style="cursor:pointer;color:#b45309">ℹ️ ' + (gpSkip.length + hidTerpenuhi.length) + ' item PI tidak tampil di daftar — lihat alasannya</summary><div style="font-size:12px;line-height:1.5;margin-top:4px">' +
+            gpSkip.map(s => '• <b>' + esc(s.pi) + '</b> ' + esc(s.brand || '') + ' ' + esc(s.jenis || '') + (s.paper && s.paper !== s.jenis ? ' (' + esc(s.paper) + ')' : '') + ' — <span style="color:#b91c1c">' + esc(s.why.join(', ')) + '</span>').join('<br>') +
+            (gpSkip.length && hidTerpenuhi.length ? '<br>' : '') +
+            hidTerpenuhi.map(d => { const p = gpPi.find(x => x.id === d.pi_id); return '• <b>' + esc(p ? p.no_pi : '') + '</b> ' + esc(d.brand || '') + ' ' + esc(d.jenis || '') + ' — <span style="color:#166534">sudah diminta penuh / ditutup</span> (centang ➕ Permintaan TAMBAHAN bila perlu menambah)'; }).join('<br>') +
+            (gpSkip.length ? '<br><i>Lengkapi data item itu di menu Input PI (Edit), lalu muat ulang.</i>' : '') + '</div></details>' : '';
+        { const t = gpErr ? '❌ Gagal mengambil PI dari Input PI: ' + gpErr + ' (sudah menjalankan SQL kolom kertas di Gudang Pro?)' : (ds.length ? '' : '📭 Belum ada item kertas. Item tampil jika Jenis/Paper-nya memuat nama jenis kertas (mis. Velin, Bleached) dan Size, Leaves, serta GSM (boleh dari tulisan "13GSM") sudah terisi di Input PI. Item lain (booklet, display, dll) memang tidak ditampilkan.'); $('pmPiHint').textContent = t; let sk = $('pmSkipInfo'); if (!sk) { sk = document.createElement('div'); sk.id = 'pmSkipInfo'; $('pmPiHint').insertAdjacentElement('afterend', sk); } sk.innerHTML = infoSkip; }
     }
     function onPmPiInputG(keepQty) {
         const d = gpItems.find(x => String(x.id) === $('pmPi').value), sel = $('pmItem');
