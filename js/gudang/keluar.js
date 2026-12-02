@@ -59,11 +59,21 @@ function renderPenuh(){
   if (!card) return; if (!items.length) { card.style.display = 'none'; return; }
   card.style.display = '';
   const semua = items.every(d => stPenuh(d)[0] === 'ok'), n = items.filter(d => stPenuh(d)[0] === 'ok').length;
-  el.innerHTML = `<div style="padding:10px;border-radius:8px;margin-bottom:10px;font-size:14px;background:${semua ? '#dcfce7' : '#f1f5f9'};color:${semua ? '#15803d' : '#334155'}"><b>${semua ? '✅ PI TERPENUHI — semua item sudah terkirim sesuai Qty PI.' : `${n} dari ${items.length} item terpenuhi.`}</b></div>` +
+  el.innerHTML = `<div style="padding:10px;border-radius:8px;margin-bottom:10px;font-size:14px;background:${semua ? '#dcfce7' : '#f1f5f9'};color:${semua ? '#15803d' : '#334155'}"><b>${semua ? '✅ PI TERPENUHI — semua item sudah terkirim sesuai Qty PI.' : `${n} dari ${items.length} item terpenuhi.`}</b>${semua ? '<div style="margin-top:6px;font-weight:400;font-size:13px">PI yang sudah selesai sebaiknya diarsipkan supaya tidak menumpuk di dropdown. Datanya tidak hilang dan bisa dibuka lagi dari Input PI (Buka dari Arsip).<br><button type="button" onclick="GP.mods.keluar.arsipPi()" style="margin-top:6px;background:#475569;color:#fff;border:0;border-radius:8px;padding:6px 12px;cursor:pointer">🗄️ Arsipkan PI ini</button></div>' : ''}</div>` +
     '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;border-bottom:2px solid #e2e8f0"><th style="padding:6px">Item</th><th>Qty PI</th><th>Terkirim</th><th>Kurang</th><th>Status</th><th>Sisa di gudang</th><th></th></tr></thead><tbody>' +
     items.map(d => { const st = stPenuh(d), kurang = Math.max(0, Number(d.qty_pi || 0) - d.kirim), lebih = Math.max(0, d.kirim - Number(d.qty_pi || 0));
       return `<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:6px">${esc(d.brand)} ${esc(d.jenis)}<div style="font-size:11px;color:#64748b">${esc(d.paper || '')} ${esc(d.size || '')}</div></td><td>${fmt(d.qty_pi)}</td><td>${fmt(d.kirim)}${lebih ? ` <span style="color:#b45309;font-size:11px">(lebih ${fmt(lebih)})</span>` : ''}</td><td>${kurang ? '<b style="color:#b91c1c">' + fmt(kurang) + '</b>' : '-'}</td><td><span style="background:${st[3]};color:${st[2]};border-radius:10px;padding:2px 8px;font-size:12px;white-space:nowrap">${st[1]}</span></td><td><b style="color:${d.stok > 0 ? '#0369a1' : '#64748b'}">${fmt(d.stok)}</b></td><td>${d.stok > 0 ? `<button onclick="GP.mods.keluar.keStokPendukung(${d.id})" style="background:#f59e0b;color:#fff;border:0;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:12px;white-space:nowrap">📦 Tarik sisa ke Stok Pendukung</button>` : ''}</td></tr>`; }).join('') + '</tbody></table></div>';
 }
+NS.arsipPi = async function(){
+  const sel = document.getElementById('klrPi'), pid = sel.value; if (!pid) return;
+  const nama = sel.selectedOptions[0].textContent, sisa = items.reduce((a, d) => a + Math.max(0, d.stok), 0);
+  if (!confirm(`Arsipkan PI ${nama}?\n\n` + (sisa > 0 ? `⚠️ Masih ada sisa stok ${fmt(sisa)} pcs di gudang untuk PI ini. Tarik dulu ke Stok Pendukung kalau mau dipakai lagi.\n\n` : '') + 'PI hilang dari dropdown (Barang Keluar, Permintaan, dll). Datanya TIDAK dihapus dan bisa dibuka lagi dari menu Input PI (📤 Buka dari Arsip).')) return;
+  const { error } = await sb.from('pi_header').update({ is_archived: true }).eq('id', parseInt(pid));
+  if (error) { alert('❌ ' + error.message); return; }
+  GP.log('ARSIP PI (terpenuhi)', nama);
+  const o = sel.selectedOptions[0]; o.remove(); sel.value = '';
+  await loadItems(); await loadHist(); GP.toast('🗄️ PI ' + nama + ' diarsipkan', 'success');
+};
 NS.keStokPendukung = async function(id){
   const d = items.find(x => x.id === id); if (!d) return;
   if (!(d.stok > 0)) { alert('Tidak ada sisa stok untuk item ini.'); return; }
