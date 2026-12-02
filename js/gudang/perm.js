@@ -1010,15 +1010,25 @@ function ringkasanPI() {
         const dasar = Math.max(qpi, serah + tunggu, 1), sisa = Math.max(0, qpi - serah - tunggu);
         const p = v => Math.round(v / dasar * 1000) / 10;
         const penuh = qpi > 0 && serah >= qpi;
+        if (penuh && tunggu === 0) return null;
         return { t: Math.max(...L.map(r => new Date(r.created_at).getTime())), h: `<div onclick="GP.mods.perm.filterPI('${esc(String(r0.no_pi)).replace(/'/g, '')}')" style="cursor:pointer;border:1px solid ${penuh ? '#86efac' : '#e2e8f0'};background:${penuh ? '#f0fdf4' : '#fff'};border-radius:10px;padding:10px;margin-bottom:8px">
             <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div><b>${esc(r0.no_pi)}</b> <span style="color:#475569">${esc(r0.brand)} | ${esc(r0.jenis)}</span></div><div>${qpi ? 'Qty PI <b>' + fmt(qpi) + '</b>' : ''}${penuh ? ' <span style="color:#15803d;font-weight:700">✅ TERPENUHI</span>' : ''}</div></div>
             <div style="display:flex;height:12px;border-radius:6px;overflow:hidden;background:#e2e8f0;margin:6px 0"><div style="width:${p(serah)}%;background:#16a34a" title="Diserahkan"></div><div style="width:${p(tunggu)}%;background:#f59e0b" title="Menunggu/diproses"></div></div>
             <div style="font-size:12.5px;line-height:1.6">✅ Sudah diserahkan <b>${fmt(serah)}</b>${qpi ? ' (' + Math.round(serah / qpi * 100) + '%)' : ''} &nbsp;·&nbsp; ⏳ Menunggu <b>${fmt(tunggu)}</b>${qpi ? ' &nbsp;·&nbsp; ◻️ Sisa belum diminta <b>' + fmt(sisa) + '</b>' : ''}${belumCetak ? ' &nbsp;·&nbsp; <span style="color:#c2410c;font-weight:700">🖨️ ' + belumCetak + ' nota belum dicetak</span>' : ''}</div></div>` };
-    }).sort((a, b) => b.t - a.t);
-    if (!kartu.length) return '';
-    return `<details open style="margin-bottom:12px"><summary style="cursor:pointer;font-weight:700;margin-bottom:6px">📊 Ringkasan per PI / barang (${kartu.length}) <span style="font-weight:400;color:#64748b;font-size:12px">— klik kartu untuk melihat semua permintaannya</span></summary>${kartu.map(x => x.h).join('')}</details>`;
+    }).filter(Boolean).sort((a, b) => b.t - a.t);
+    const nCetak = allRequests.filter(r => lolosK(r, 'cetak')).length;
+    const banner = nCetak ? `<div style="background:#fff7ed;border:1.5px solid #fb923c;border-radius:10px;padding:10px;margin-bottom:10px;font-size:13px">🖨️ <b>${nCetak} permintaan selesai belum ditandai dicetak.</b> Kalau sudah Anda cetak (mis. sebelum fitur ini ada), tandai sekaligus supaya masuk Arsip.<br><button type="button" class="btn-small" style="margin-top:6px" onclick="GP.mods.perm.tandaiSemuaCetak()">☑️ Tandai semua sudah dicetak &amp; arsipkan</button></div>` : '';
+    if (!kartu.length) return banner;
+    return banner + `<details style="margin-bottom:12px"><summary style="cursor:pointer;font-weight:700;margin-bottom:6px">📊 Progres PI yang belum terpenuhi (${kartu.length}) <span style="font-weight:400;color:#64748b;font-size:12px">— ketuk untuk membuka</span></summary><div style="max-height:340px;overflow-y:auto">${kartu.map(x => x.h).join('')}</div></details>`;
 }
 NS.arsipkan = arsipkan; NS.filterPI = filterPI;
+
+async function tandaiSemuaCetak() {
+    const L = allRequests.filter(r => lolosK(r, 'cetak')); if (!L.length) return;
+    if (!confirm(`Tandai ${L.length} permintaan selesai sebagai SUDAH DICETAK dan pindahkan ke Arsip?\n\nPakai ini hanya kalau notanya memang sudah Anda cetak. Bukti masih bisa dicetak ulang dari tab Arsip.`)) return;
+    await tandaiGrup(L, '🗄️ arsip'); addLog('ARSIP MASAL PERMINTAAN', L.length + ' permintaan'); await loadDaftarPermintaan();
+}
+NS.tandaiSemuaCetak = tandaiSemuaCetak;
 
 async function init(){
   currentUserEmail = GP.me.email; isAdminUser = !!GP.me.admin;
@@ -1076,6 +1086,7 @@ NS.tandaiGrup = tandaiGrup;
 NS.arsipkan = arsipkan;
 NS.filterPI = filterPI;
 NS.ringkasanPI = ringkasanPI;
+NS.tandaiSemuaCetak = tandaiSemuaCetak;
 NS.mount = async function(host){
   host.innerHTML = "<div class=\"gm-perm\"><div id=\"gpMain\">" + "" + "</div>\n<div id=\"editModal\" class=\"modal\">\n    <div class=\"modal-content\">\n        <h3>\u270f\ufe0f Edit Permintaan</h3>\n        <div id=\"editInfo\" class=\"info-text\"></div>\n        <div id=\"editMsg\" style=\"margin-top:8px;\"></div>\n\n        <label id=\"editQtyLabel\" style=\"font-size:13px;display:block;margin-top:8px;\">Jumlah diminta</label>\n        <input type=\"number\" id=\"editQty\" min=\"1\">\n        <div id=\"editBatas\" class=\"info-text\"></div>\n\n        <label style=\"font-size:13px;display:block;margin-top:8px;\">Tanggal dibutuhkan</label>\n        <input type=\"date\" id=\"editTanggal\">\n\n        <label style=\"font-size:13px;display:block;margin-top:8px;\">Catatan</label>\n        <textarea id=\"editCatatan\" placeholder=\"Catatan (opsional)\"></textarea>\n\n        <div class=\"modal-footer\">\n            <button type=\"button\" id=\"btnHapusEdit\" class=\"btn-hapus-modal\" onclick=\"GP.mods.perm.hapusEditing()\">\ud83d\uddd1\ufe0f Hapus</button>\n            <button type=\"button\" class=\"btn-batal-modal\" onclick=\"GP.mods.perm.tutupEdit()\">Batal</button>\n            <button type=\"button\" onclick=\"GP.mods.perm.simpanEdit()\">\ud83d\udcbe Simpan Perubahan</button>\n        </div>\n    </div>\n</div>\n\n</div>";
   
