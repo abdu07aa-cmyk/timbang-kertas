@@ -891,9 +891,14 @@ async function loadTimbangan() {
     sudah = new Set((mi || []).map(x => x.surat_jalan));
   }
   tbRows = (notas || []).filter(n => !sudah.has(n.no_dokumen));
-  if (!tbRows.length) { el.innerHTML = '<div class="info-text">✅ Tidak ada kertas yang menunggu. Nota yang sudah Disepakati akan muncul di sini.</div>'; return; }
+  // info tambahan: nota yang masih Menunggu persetujuan (belum bisa diterima) & yang sudah pernah diterima
+  let tunggu = [];
+  try { const r2 = await tsb.from('serah_terima').select('no_dokumen,no_pi,brand,jenis_kertas,size_kertas,total_bundles,admin_setuju_oleh,leader_setuju_oleh').eq('status', 'Menunggu').order('id', { ascending: false }).limit(50); tunggu = r2.data || []; } catch (e) { }
+  const sudahN = (notas || []).length - tbRows.length;
+  const infoTunggu = (tunggu.length ? '<div style="margin-top:12px;padding:10px;border-radius:8px;background:#fffbeb;border:1px solid #fde68a;font-size:13px"><b>⏳ ' + tunggu.length + ' nota belum disepakati — belum bisa diterima ke Barang Masuk:</b><br>' + tunggu.map(t => '• ' + tbEsc(t.no_dokumen) + ' · ' + tbEsc(t.no_pi) + ' ' + tbEsc(t.brand) + ' · ' + tbN(t.total_bundles) + ' bundle — menunggu ' + ([!t.admin_setuju_oleh ? 'persetujuan Admin' : '', !t.leader_setuju_oleh ? 'persetujuan Leader' : ''].filter(Boolean).join(' & ') || 'konfirmasi') ).join('<br>') + '<br><i>Selesaikan di menu 🧾 Serah Terima (kedua pihak setuju), lalu kembali ke sini.</i></div>' : '') + (sudahN > 0 ? '<div style="margin-top:8px;font-size:12px;color:#64748b">✅ ' + sudahN + ' nota Disepakati sudah pernah diterima ke Barang Masuk.</div>' : '');
+  if (!tbRows.length) { el.innerHTML = '<div class="info-text">✅ Tidak ada kertas yang menunggu diterima. Nota muncul di sini setelah <b>Admin dan Leader sama-sama setuju</b> di menu Serah Terima.</div>' + infoTunggu; return; }
   el.innerHTML = '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;border-bottom:2px solid #e2e8f0"><th style="padding:6px">No. Nota</th><th>PI / Brand</th><th>Kertas</th><th>Bundle</th><th></th></tr></thead><tbody>' +
-    tbRows.map((n, i) => `<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:6px">${tbEsc(n.no_dokumen)}</td><td>${tbEsc(n.no_pi)}<br>${tbEsc(n.brand)}</td><td>${tbEsc(n.jenis_kertas)} · ${tbEsc(n.watermark)}<br>${tbEsc(n.size_kertas)} · ${n.gsm}gsm · ${n.leaves}lv</td><td><b>${tbN(n.total_bundles)}</b></td><td><button class="btn-small" onclick="GP.mods.masuk.terimaTimbangan(${i})">📥 Terima</button></td></tr>`).join('') + '</tbody></table></div>';
+    tbRows.map((n, i) => `<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:6px">${tbEsc(n.no_dokumen)}</td><td>${tbEsc(n.no_pi)}<br>${tbEsc(n.brand)}</td><td>${tbEsc(n.jenis_kertas)} · ${tbEsc(n.watermark)}<br>${tbEsc(n.size_kertas)} · ${n.gsm}gsm · ${n.leaves}lv</td><td><b>${tbN(n.total_bundles)}</b></td><td><button class="btn-small" onclick="GP.mods.masuk.terimaTimbangan(${i})">📥 Terima</button></td></tr>`).join('') + '</tbody></table></div>' + infoTunggu;
 }
 async function terimaTimbangan(i) {
   const n = tbRows[i]; if (!n) return;
