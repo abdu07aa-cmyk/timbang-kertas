@@ -947,6 +947,15 @@ Isi Qty bundle PI (angka):`, '')); if (!(v > 0)) return; upd.qty_bundle = v; }
         catatLog('LENGKAPI_PI', `PI ${s.pi} ${s.brand} ${s.jenis}: ` + JSON.stringify(upd));
         await loadGpPi(true); fillPmPiG(); alert('✅ Data PI dilengkapi.');
     };
+    window.gpGsmSemua = async function () {
+        const t = gpSkip.filter(s => s.kurang.gsm); if (!t.length) return;
+        const v = parseInt(prompt(`Isi GSM untuk SEMUA ${t.length} item kertas yang GSM-nya kosong:
+(Pastikan semuanya memang GSM yang sama; yang berbeda isi satu per satu.)`, '')); if (!(v > 0)) return;
+        if (!confirm(`Set GSM = ${v} untuk ${t.length} item kertas?`)) return;
+        const { error } = await window.sbG.from('pi_detail').update({ gsm: v }).in('id', t.map(x => x.id));
+        if (error) { alert('❌ Gagal: ' + error.message); return; }
+        catatLog('LENGKAPI_PI', `GSM ${v} untuk ${t.length} item`); await loadGpPi(true); fillPmPiG(); alert('✅ GSM terisi untuk ' + t.length + ' item.');
+    };
     window.gpDaftarJenis = async function (id) {
         const s = gpSkip.find(x => x.id === id); if (!s) return;
         const nm = (prompt(`Nama jenis kertas untuk PI ${s.pi} ${s.brand}.
@@ -972,10 +981,12 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
         if (h.error || d.error) { gpErr = (h.error || d.error).message; gpPi = []; gpItems = []; return; }
         gpErr = ''; gpAt = Date.now();
         const semuaG = (d.data || []).map(x => ({ ...x, size: sizeNama(x.size), gsm: gsmDari(x), leaves: leavesDari(x), qty_bundle: x.qty_bundle || x.qty_pi }));
-        const alasan = x => { const a = []; if (!kertasKenal(x)) a.push('Jenis/Paper bukan jenis kertas yang dikenal Timbangan'); if (!(x.gsm > 0)) a.push('GSM belum terisi'); if (!(x.leaves > 0)) a.push('Leaves belum terisi'); if (!x.size) a.push('Size kosong'); if (!(x.qty_bundle > 0)) a.push('Qty kosong'); return a; };
+        const bukanKertas = x => /\b(BOOKLET|DISPLAY|FILTER|TIPS?|PLAT|MAGNET|PRINTED|SHIPPERS?|CARTON)\b/.test(U(x.jenis));
+        const alasan = x => { if (bukanKertas(x)) return ['bukan kertas (booklet/display/filter/dll)']; const a = []; if (!kertasKenal(x)) a.push('Jenis/Paper bukan jenis kertas yang dikenal Timbangan'); if (!(x.gsm > 0)) a.push('GSM belum terisi'); if (!(x.leaves > 0)) a.push('Leaves belum terisi'); if (!x.size) a.push('Size kosong'); if (!(x.qty_bundle > 0)) a.push('Qty kosong'); return a; };
         gpItems = semuaG.filter(x => !alasan(x).length);
         const hdrAktif = new Set((h.data || []).map(p => p.id));
-        gpSkip = semuaG.filter(x => hdrAktif.has(x.pi_id) && alasan(x).length).map(x => { const p = (h.data || []).find(q => q.id === x.pi_id); return { id: x.id, pi: p ? p.no_pi : '?', brand: x.brand, jenis: x.jenis, paper: x.paper, why: alasan(x), kurang: { gsm: !(x.gsm > 0), leaves: !(x.leaves > 0), size: !x.size, qty: !(x.qty_bundle > 0) }, asing: !kertasKenal(x) }; });
+        const kandidatKertas = x => !bukanKertas(x) && (kertasKenal(x) || /\b(PAPERS?|KERTAS)\b/.test(U(x.jenis) + ' ' + U(x.paper).replace(/\(.*$/, '')));
+        gpSkip = semuaG.filter(x => hdrAktif.has(x.pi_id) && alasan(x).length && kandidatKertas(x)).map(x => { const p = (h.data || []).find(q => q.id === x.pi_id); return { id: x.id, pi: p ? p.no_pi : '?', brand: x.brand, jenis: x.jenis, paper: x.paper, why: alasan(x), kurang: { gsm: !(x.gsm > 0), leaves: !(x.leaves > 0), size: !x.size, qty: !(x.qty_bundle > 0) }, asing: !kertasKenal(x) }; });
         gpItems.forEach(x => { x.qty_bundle = Number(x.qty_bundle); });
         const ok = new Set(gpItems.map(x => x.pi_id));
         gpPi = (h.data || []).filter(p => ok.has(p.id));
@@ -997,7 +1008,7 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
         if (ds.some(d => String(d.id) === prev)) el.value = prev;
         $('pmPiHint').className = 'hint';
         const hidTerpenuhi = gpItems.filter(d => !gpBuka(d));
-        const infoSkip = (gpSkip.length || hidTerpenuhi.length) ? '<details style="margin-top:6px"><summary style="cursor:pointer;color:#b45309">ℹ️ ' + (gpSkip.length + hidTerpenuhi.length) + ' item PI tidak tampil di daftar — lihat alasannya</summary><div style="font-size:12px;line-height:1.5;margin-top:4px">' +
+        const infoSkip = (gpSkip.length || hidTerpenuhi.length) ? '<details style="margin-top:6px"><summary style="cursor:pointer;color:#b45309">ℹ️ ' + (gpSkip.length + hidTerpenuhi.length) + ' item KERTAS belum tampil di daftar — lihat alasannya</summary><div style="font-size:12px;line-height:1.5;margin-top:4px">' + (gpSkip.filter(s => s.kurang.gsm).length > 1 ? '<button type="button" onclick="gpGsmSemua()" style="width:auto;padding:4px 10px;font-size:12px;margin-bottom:6px">✏️ Isi GSM sekaligus untuk ' + gpSkip.filter(s => s.kurang.gsm).length + ' item</button><br>' : '') +
             gpSkip.map(s => '• <b>' + esc(s.pi) + '</b> ' + esc(s.brand || '') + ' ' + esc(s.jenis || '') + (s.paper && s.paper !== s.jenis ? ' (' + esc(s.paper) + ')' : '') + ' — <span style="color:#b91c1c">' + esc(s.why.join(', ')) + '</span>' + ((s.kurang.gsm || s.kurang.leaves || s.kurang.size || s.kurang.qty) ? ' <button type="button" onclick="gpLengkapi(' + s.id + ')" style="width:auto;padding:3px 8px;font-size:11px">✏️ Lengkapi data</button>' : '') + (s.asing ? ' <button type="button" onclick="gpDaftarJenis(' + s.id + ')" style="width:auto;padding:3px 8px;font-size:11px">➕ Daftarkan sebagai jenis kertas</button>' : '')).join('<br>') +
             (gpSkip.length && hidTerpenuhi.length ? '<br>' : '') +
             hidTerpenuhi.map(d => { const p = gpPi.find(x => x.id === d.pi_id); return '• <b>' + esc(p ? p.no_pi : '') + '</b> ' + esc(d.brand || '') + ' ' + esc(d.jenis || '') + ' — <span style="color:#166534">sudah diminta penuh / ditutup</span> (centang ➕ Permintaan TAMBAHAN bila perlu menambah)'; }).join('<br>') +
