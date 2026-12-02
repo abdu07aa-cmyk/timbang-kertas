@@ -41,16 +41,30 @@ const NS = GP.mods.perm = {};
     // ============================================================
     // FORM AJUKAN PERMINTAAN
     // ============================================================
+    let piTerpenuhi = new Set(), piHeaders = [];
+    async function ambilSemua(tabel, kolom) { let out = [], dari = 0; for (;;) { const { data, error } = await sb.from(tabel).select(kolom).range(dari, dari + 999); if (error || !data) break; out = out.concat(data); if (data.length < 1000) break; dari += 1000; } return out; }
+    function isiPiSelect() {
+        const tampil = document.getElementById('req_pi_semua') && document.getElementById('req_pi_semua').checked;
+        const sel = document.getElementById('req_pi_select'), cur = sel.value;
+        let options = '<option value="">-- Pilih No PI --</option>';
+        for (const h of piHeaders) { const done = piTerpenuhi.has(h.id); if (done && !tampil && String(h.id) !== cur) continue; options += `<option value="${h.id}">${done ? '✅ ' : ''}${esc(h.no_pi)} - ${esc(h.tanggal)}</option>`; }
+        sel.innerHTML = options; sel.value = cur;
+        const info = document.getElementById('req_pi_info'); if (info) info.textContent = piTerpenuhi.size && !tampil ? `${piTerpenuhi.size} PI yang sudah terpenuhi disembunyikan.` : '';
+    }
     async function loadPiList() {
         const { data: headers } = await sb.from('pi_header').select('*').eq('is_archived', false).order('created_at', { ascending: false });
-        let options = '<option value="">-- Pilih No PI --</option>';
-        if (headers) {
-            for (const h of headers) {
-                options += `<option value="${h.id}">${esc(h.no_pi)} - ${esc(h.tanggal)}</option>`;
-            }
-        }
-        document.getElementById('req_pi_select').innerHTML = options;
+        piHeaders = headers || []; piTerpenuhi = new Set();
+        try {
+            const [det, kel] = await Promise.all([ambilSemua('pi_detail', 'id,pi_id,qty_pi'), ambilSemua('barang_keluar', 'detail_id,qty,keterangan')]);
+            const kirim = {}; kel.filter(x => !/^(NG Diecut|Pindah ke stok pendukung)/i.test(String(x.keterangan || ''))).forEach(x => { kirim[x.detail_id] = (kirim[x.detail_id] || 0) + Number(x.qty || 0); });
+            const per = {}; det.forEach(d => { const o = per[d.pi_id] || (per[d.pi_id] = { n: 0, ok: 0 }); o.n++; if (Number(d.qty_pi || 0) > 0 && (kirim[d.id] || 0) >= Number(d.qty_pi)) o.ok++; });
+            Object.keys(per).forEach(k => { if (per[k].n > 0 && per[k].ok === per[k].n) piTerpenuhi.add(Number(k)); });
+        } catch (e) { piTerpenuhi = new Set(); }
+        const sel = document.getElementById('req_pi_select');
+        if (sel && !document.getElementById('req_pi_semua')) { sel.insertAdjacentHTML('afterend', '<div style="font-size:12px;margin:4px 0 8px;color:#64748b"><label style="cursor:pointer"><input type="checkbox" id="req_pi_semua" onchange="GP.mods.perm.isiPiSelect()" style="width:auto;margin-right:4px">Tampilkan juga PI yang sudah terpenuhi</label> <span id="req_pi_info"></span></div>'); }
+        isiPiSelect();
     }
+    NS.isiPiSelect = isiPiSelect;
 
     async function onReqPiChange() {
         const piId = document.getElementById('req_pi_select').value;
@@ -1039,6 +1053,8 @@ NS.fmt = fmt;
 NS.fmtTanggal = fmtTanggal;
 NS.fmtWaktu = fmtWaktu;
 NS.namaPendek = namaPendek;
+NS.ambilSemua = ambilSemua;
+NS.isiPiSelect = isiPiSelect;
 NS.loadPiList = loadPiList;
 NS.onReqPiChange = onReqPiChange;
 NS.renderItemRows = renderItemRows;
