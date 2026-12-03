@@ -91,7 +91,8 @@ NS.simpan = async function(id){
   if (id) { const { error } = await sb.from('stok_pendukung').update(d).eq('id', id); if (error) { alert('❌ ' + error.message); return; } GP.log('EDIT STOK PENDUKUNG', `${brand} - ${jenis}`); }
   else {
     const stok = parseInt(g('fStok')) || 0;
-    const dup = rows.find(x => x.brand === brand && x.jenis === jenis && (x.size || '') === (d.size || '') && (x.papers || '') === (d.papers || ''));
+    const nrm = v => String(v == null ? '' : v).trim().replace(/\s+/g, ' ').toUpperCase();
+    const dup = rows.find(x => nrm(x.brand) === nrm(brand) && nrm(x.jenis) === nrm(jenis) && nrm(x.size) === nrm(d.size) && nrm(x.papers) === nrm(d.papers));
     if (dup && !confirm('Stok dengan brand/jenis/size/papers yang sama sudah ada. Tetap buat baris baru?')) return;
     const { data, error } = await sb.from('stok_pendukung').insert([{ ...d, stok }]).select(); if (error) { alert('❌ ' + error.message); return; }
     if (stok > 0 && data && data[0]) await sb.from('histori_stok_pendukung').insert([{ stok_pendukung_id: data[0].id, jenis: 'MASUK', qty: stok, keterangan: 'Stok awal', created_by: GP.me.email }]);
