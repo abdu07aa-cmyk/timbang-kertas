@@ -291,7 +291,7 @@ const NS = GP.mods.perm = {};
         try { manualMap = isAdminUser ? await manualBelumTerhubung(allRequests.filter(r => ['PENDING', 'DISETUJUI'].includes(r.status)).map(r => r.detail_id)) : {}; } catch (e) { manualMap = {}; }
         try { const ids = [...new Set(allRequests.map(r => r.detail_id).filter(Boolean))]; piQty = {}; if (ids.length) { const pr = await sb.from('pi_detail').select('id,qty_pi').in('id', ids); (pr.data || []).forEach(x => piQty[x.id] = x.qty_pi); } } catch (e) { }
         await muatTandaLog();
-        renderDaftar();
+        renderDaftar(); autoMulai();
         
     }
 
@@ -1070,6 +1070,25 @@ async function tandaiSemuaCetak() {
 }
 NS.tandaiSemuaCetak = tandaiSemuaCetak;
 
+/* ===== Otomatis segar: permintaan baru / perubahan status muncul tanpa refresh ===== */
+let autoT = null, autoBusy = false;
+function autoMulai() {
+    if (autoT) return;
+    autoT = setInterval(async () => {
+        if (!document.getElementById('daftarPermintaanList')) { clearInterval(autoT); autoT = null; return; }
+        if (document.hidden || autoBusy) return;
+        autoBusy = true;
+        try {
+            const lama = {}; allRequests.forEach(r => lama[r.id] = r.status);
+            await loadDaftarPermintaan();
+            const baru = allRequests.filter(r => !(r.id in lama) && r.status === 'PENDING');
+            const ubah = allRequests.filter(r => (r.id in lama) && lama[r.id] !== r.status);
+            if (isAdminUser && baru.length) { showToast('🔔 ' + baru.length + ' permintaan baru masuk' + (baru[0] ? ' (' + baru[0].no_pi + ')' : ''), 'success'); }
+            else if (ubah.length) { showToast('🔄 ' + ubah.length + ' permintaan berubah status', 'success'); }
+        } catch (e) { } finally { autoBusy = false; }
+    }, 12000);
+}
+
 async function init(){
   currentUserEmail = GP.me.email; isAdminUser = !!GP.me.admin;
   await loadHalaman();
@@ -1131,6 +1150,7 @@ NS.arsipkan = arsipkan;
 NS.filterPI = filterPI;
 NS.ringkasanPI = ringkasanPI;
 NS.tandaiSemuaCetak = tandaiSemuaCetak;
+NS.autoMulai = autoMulai;
 NS.mount = async function(host){
   host.innerHTML = "<div class=\"gm-perm\"><div id=\"gpMain\">" + "" + "</div>\n<div id=\"editModal\" class=\"modal\">\n    <div class=\"modal-content\">\n        <h3>\u270f\ufe0f Edit Permintaan</h3>\n        <div id=\"editInfo\" class=\"info-text\"></div>\n        <div id=\"editMsg\" style=\"margin-top:8px;\"></div>\n\n        <label id=\"editQtyLabel\" style=\"font-size:13px;display:block;margin-top:8px;\">Jumlah diminta</label>\n        <input type=\"number\" id=\"editQty\" min=\"1\">\n        <div id=\"editBatas\" class=\"info-text\"></div>\n\n        <label style=\"font-size:13px;display:block;margin-top:8px;\">Tanggal dibutuhkan</label>\n        <input type=\"date\" id=\"editTanggal\">\n\n        <label style=\"font-size:13px;display:block;margin-top:8px;\">Catatan</label>\n        <textarea id=\"editCatatan\" placeholder=\"Catatan (opsional)\"></textarea>\n\n        <div class=\"modal-footer\">\n            <button type=\"button\" id=\"btnHapusEdit\" class=\"btn-hapus-modal\" onclick=\"GP.mods.perm.hapusEditing()\">\ud83d\uddd1\ufe0f Hapus</button>\n            <button type=\"button\" class=\"btn-batal-modal\" onclick=\"GP.mods.perm.tutupEdit()\">Batal</button>\n            <button type=\"button\" onclick=\"GP.mods.perm.simpanEdit()\">\ud83d\udcbe Simpan Perubahan</button>\n        </div>\n    </div>\n</div>\n\n</div>";
   
