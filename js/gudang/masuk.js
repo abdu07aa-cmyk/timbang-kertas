@@ -103,8 +103,8 @@ const NS = GP.mods.masuk = {};
             if (item.brand && item.jenis) {
                 const { data: exactMatch } = await sb.from('stok_pendukung')
                     .select('*')
-                    .eq('brand', item.brand)
-                    .eq('jenis', item.jenis)
+                    .ilike('brand', String(item.brand).replace(/[\\%_]/g, '\\$&'))
+                    .ilike('jenis', String(item.jenis).replace(/[\\%_]/g, '\\$&'))
                     .gt('stok', 0)  // Hanya stok > 0
                     .order('stok', { ascending: false });
                 
@@ -117,8 +117,8 @@ const NS = GP.mods.masuk = {};
             if (stokPendukung.length === 0 && item.jenis) {
                 const { data: generalStock } = await sb.from('stok_pendukung')
                     .select('*')
-                    .eq('brand', 'GENERAL')
-                    .eq('jenis', item.jenis)
+                    .ilike('brand', 'GENERAL')
+                    .ilike('jenis', String(item.jenis).replace(/[\\%_]/g, '\\$&'))
                     .gt('stok', 0)  // Hanya stok > 0
                     .order('stok', { ascending: false });
                 
