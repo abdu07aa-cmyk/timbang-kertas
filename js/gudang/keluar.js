@@ -82,8 +82,9 @@ NS.keStokPendukung = async function(id){
   const qty = parseInt(a); if (!qty || qty <= 0) { alert('Jumlah tidak valid'); return; }
   if (qty > d.stok) { alert('Melebihi sisa stok (' + fmt(d.stok) + ').'); return; }
   const brand = String(d.brand || 'GENERAL').toUpperCase(), jenis = String(d.jenis || '').toUpperCase();
-  const sp = (await sb.from('stok_pendukung').select('*').eq('brand', brand).eq('jenis', jenis)).data || [];
-  const cocok = sp.find(x => (x.size || '') === (d.size || '') && (x.papers || '') === (d.paper || ''));
+  const nrm = v => String(v == null ? '' : v).trim().replace(/\s+/g, ' ').toUpperCase();
+  const sp = ((await sb.from('stok_pendukung').select('*')).data || []).filter(x => nrm(x.brand) === nrm(brand) && nrm(x.jenis) === nrm(jenis));
+  const cocok = sp.find(x => nrm(x.size) === nrm(d.size) && nrm(x.papers) === nrm(d.paper));
   if (!confirm(`Pindahkan ${fmt(qty)} pcs ke Stok Pendukung?\n\n• Stok PI ${piNo} berkurang ${fmt(qty)} (tercatat sebagai Barang Keluar)\n• ` + (cocok ? `Ditambahkan ke stok pendukung yang sudah ada (sekarang ${fmt(cocok.stok)} → ${fmt(Number(cocok.stok) + qty)})` : 'Dibuat baris baru di Stok Pendukung'))) return;
   const ket = `Pindah ke stok pendukung (sisa PI ${piNo})`;
   const tgl = new Date(Date.now() + 7 * 3600e3).toISOString().split('T')[0];
