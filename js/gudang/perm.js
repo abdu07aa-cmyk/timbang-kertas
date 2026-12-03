@@ -41,7 +41,7 @@ const NS = GP.mods.perm = {};
     // ============================================================
     // FORM AJUKAN PERMINTAAN
     // ============================================================
-    let piTerpenuhi = new Set(), piHeaders = [];
+    let piTerpenuhi = new Set(), piHeaders = [], modeTambahan = false;
     async function ambilSemua(tabel, kolom) { let out = [], dari = 0; for (;;) { const { data, error } = await sb.from(tabel).select(kolom).range(dari, dari + 999); if (error || !data) break; out = out.concat(data); if (data.length < 1000) break; dari += 1000; } return out; }
     function isiPiSelect() {
         const tampil = document.getElementById('req_pi_semua') && document.getElementById('req_pi_semua').checked;
@@ -62,9 +62,11 @@ const NS = GP.mods.perm = {};
         } catch (e) { piTerpenuhi = new Set(); }
         const sel = document.getElementById('req_pi_select');
         if (sel && !document.getElementById('req_pi_semua')) { sel.insertAdjacentHTML('afterend', '<div style="font-size:12px;margin:4px 0 8px;color:#64748b"><label style="cursor:pointer"><input type="checkbox" id="req_pi_semua" onchange="GP.mods.perm.isiPiSelect()" style="width:auto;margin-right:4px">Tampilkan juga PI yang sudah terpenuhi</label> <span id="req_pi_info"></span></div>'); }
+        if (sel && !document.getElementById('req_tambahan')) { const w = document.getElementById('req_pi_semua').parentElement.parentElement; w.insertAdjacentHTML('afterend', '<div style="margin:4px 0 10px;padding:8px 10px;border:1.5px dashed #fb923c;border-radius:10px;background:#fff7ed;font-size:13px"><label style="cursor:pointer"><input type="checkbox" id="req_tambahan" onchange="GP.mods.perm.setTambahan()" style="width:auto;margin-right:4px"><b>➕ Permintaan TAMBAHAN</b> (PI sudah terpenuhi tapi produksi butuh lagi, mis. NG banyak / barang tidak sesuai)</label><div id="req_tambahan_box" style="display:none;margin-top:6px"><select id="req_alasan_tambahan"><option value="">-- Pilih alasan --</option><option>NG banyak</option><option>Barang tidak sesuai yang dikirim</option><option>Kurang kirim</option><option>Rusak / hilang di produksi</option><option>Lainnya (jelaskan di catatan)</option></select></div></div>'); }
         isiPiSelect();
     }
     NS.isiPiSelect = isiPiSelect;
+    NS.setTambahan = function () { modeTambahan = document.getElementById('req_tambahan').checked; document.getElementById('req_tambahan_box').style.display = modeTambahan ? '' : 'none'; if (modeTambahan) document.getElementById('req_pi_semua').checked = true; isiPiSelect(); if (document.getElementById('req_pi_select').value) onReqPiChange(); else renderItemRows(); };
 
     async function onReqPiChange() {
         const piId = document.getElementById('req_pi_select').value;
@@ -98,12 +100,12 @@ const NS = GP.mods.perm = {};
         for (const d of (details || [])) {
             const sudah = keluarMap[d.id] || 0;
             const kurang = (d.qty_pi || 0) - sudah;
-            if (kurang <= 0) { piSelesaiCount++; continue; }   // item selesai tidak ditampilkan
+            if (kurang <= 0 && !modeTambahan) { piSelesaiCount++; continue; }   // item selesai tidak ditampilkan
             const sedang = sedangMap[d.id] || 0;
             piItems.push({
                 id: d.id, brand: d.brand, jenis: d.jenis, paper: d.paper, size: d.size,
-                qtyPi: d.qty_pi || 0, sudah, kurang, sedang,
-                maxMinta: Math.max(0, kurang - sedang)
+                qtyPi: d.qty_pi || 0, sudah, kurang: Math.max(0, kurang), sedang,
+                maxMinta: modeTambahan ? 9999999 : Math.max(0, kurang - sedang)
             });
         }
         renderItemRows();
@@ -123,7 +125,7 @@ const NS = GP.mods.perm = {};
             return;
         }
 
-        let html = '<div class="info-text" style="margin-bottom:8px;">Isi jumlah hanya untuk item yang mau diminta sekarang. Item yang dikosongkan akan dilewati.</div>';
+        let html = modeTambahan ? '<div class="alert" style="background:#fff7ed;border:1.5px solid #fb923c;color:#9a3412;margin-bottom:8px;">➕ <b>MODE PERMINTAAN TAMBAHAN</b> — semua item PI tampil walau sudah terpenuhi. Jumlah di sini <b>di luar Qty PI</b> (mis. karena NG banyak atau barang tidak sesuai). Admin akan melihat tanda TAMBAHAN beserta alasannya.</div>' : '<div class="info-text" style="margin-bottom:8px;">Isi jumlah hanya untuk item yang mau diminta sekarang. Item yang dikosongkan akan dilewati.</div>';
         for (const it of piItems) {
             const habis = it.maxMinta <= 0;
             html += `
@@ -139,8 +141,8 @@ const NS = GP.mods.perm = {};
                     ${habis
                         ? '<div class="info-text" style="color:#92400e;">⏳ Seluruh kekurangan sudah diminta dan menunggu diproses gudang.</div>'
                         : `<div class="req-input-row">
-                               <input type="number" id="reqQty_${it.id}" min="1" max="${it.maxMinta}" placeholder="Jumlah diminta (maks ${fmt(it.maxMinta)})">
-                               <button type="button" class="btn-isi" onclick="GP.mods.perm.isiKurang(${it.id})">Isi ${fmt(it.maxMinta)}</button>
+                               <input type="number" id="reqQty_${it.id}" min="1" max="${it.maxMinta}" placeholder="${modeTambahan ? 'Jumlah TAMBAHAN yang dibutuhkan' : 'Jumlah diminta (maks ' + fmt(it.maxMinta) + ')'}">
+                               ${modeTambahan ? '' : `<button type="button" class="btn-isi" onclick="GP.mods.perm.isiKurang(${it.id})">Isi ${fmt(it.maxMinta)}</button>`}
                            </div>`}
                 </div>
             `;
@@ -181,6 +183,13 @@ const NS = GP.mods.perm = {};
             msg.innerHTML = '<div class="alert alert-error">Isi jumlah minimal untuk 1 item!</div>';
             return;
         }
+        let tagTambahan = '';
+        if (modeTambahan) {
+            const al = (document.getElementById('req_alasan_tambahan') || {}).value || '';
+            if (!al) { msg.innerHTML = '<div class="alert alert-error">Pilih ALASAN permintaan tambahan dulu (NG banyak / barang tidak sesuai / dll).</div>'; return; }
+            tagTambahan = '[TAMBAHAN: ' + al + '] ';
+            if (!confirm('Permintaan TAMBAHAN di luar Qty PI.\nAlasan: ' + al + '\n\n' + dipilih.map(d => '• ' + d.it.brand + ' ' + d.it.jenis + ': ' + fmt(d.qty)).join('\n') + '\n\nAjukan?')) return;
+        }
 
         const { data: header } = await sb.from('pi_header').select('no_pi').eq('id', piId).single();
         const { data: { user } } = await sb.auth.getUser();
@@ -194,7 +203,7 @@ const NS = GP.mods.perm = {};
             jenis: it.jenis || '-',
             qty_diminta: qty,
             tanggal_dibutuhkan: tanggalButuh || null,
-            catatan: catatan || null,
+            catatan: ((tagTambahan + (catatan || '')).trim()) || null,
             status: 'PENDING',
             requested_by: user.email,
             batch_id: batchId
@@ -998,18 +1007,25 @@ function cetakNote(r) {
 }
 async function tandaiGrup(g, jenis) {
     const stamp = new Date().toLocaleString('id-ID', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-    for (const x of g) {
-        if (PRINT_RE.test(String(x.catatan || ''))) continue;
-        const baru = (String(x.catatan || '') + ' [' + jenis + ' ' + stamp + ']').trim();
-        const { error } = await sb.from('permintaan_produksi').update({ catatan: baru }).eq('id', x.id);
-        if (!error) x.catatan = baru;
+    const todo = g.filter(x => !PRINT_RE.test(String(x.catatan || '')));
+    if (!todo.length) return true;
+    const tag = '[' + jenis + ' ' + stamp + ']';
+    let ok = false, err = '';
+    const r = await sb.rpc('tandai_permintaan_produksi', { p_ids: todo.map(x => x.id), p_tag: tag });
+    if (!r.error) ok = true; else err = r.error.message;
+    if (!ok) { // cadangan: update langsung (bisa ditolak oleh RLS)
+        ok = true;
+        for (const x of todo) { const baru = (String(x.catatan || '') + ' ' + tag).trim(); const u = await sb.from('permintaan_produksi').update({ catatan: baru }).eq('id', x.id).select(); if (u.error || !u.data || !u.data.length) { ok = false; err = err || (u.error ? u.error.message : 'ditolak database (RLS)'); break; } }
     }
+    if (ok) { todo.forEach(x => { x.catatan = (String(x.catatan || '') + ' ' + tag).trim(); }); return true; }
+    alert('❌ Penanda tidak bisa disimpan: ' + err + '\n\nJalankan dulu file supabase_gudang_tandai_cetak.sql di SQL Editor Supabase GUDANG PRO, lalu coba lagi.');
+    return false;
 }
 async function arsipkan(id) {
     const r = allRequests.find(x => x.id === id); if (!r) return;
     const g = grupBukti(r);
     if (!confirm(`Arsipkan PI ${r.no_pi} (${g.length} item) TANPA dicetak?\n\nBarisnya pindah ke tab 🗄️ Arsip. Anda masih bisa mencetak Bukti-nya dari sana.`)) return;
-    await tandaiGrup(g, '🗄️ arsip'); addLog('ARSIP PERMINTAAN', `${r.no_pi} (${g.length} item)`); await loadDaftarPermintaan();
+    if (await tandaiGrup(g, '🗄️ arsip')) addLog('ARSIP PERMINTAAN', `${r.no_pi} (${g.length} item)`); await loadDaftarPermintaan();
 }
 let piQty = {};
 function filterPI(no) { const el = document.getElementById('searchReq'); if (el) el.value = no; activeStatus = 'all'; renderDaftar(); }
@@ -1040,7 +1056,7 @@ NS.arsipkan = arsipkan; NS.filterPI = filterPI;
 async function tandaiSemuaCetak() {
     const L = allRequests.filter(r => lolosK(r, 'cetak')); if (!L.length) return;
     if (!confirm(`Tandai ${L.length} permintaan selesai sebagai SUDAH DICETAK dan pindahkan ke Arsip?\n\nPakai ini hanya kalau notanya memang sudah Anda cetak. Bukti masih bisa dicetak ulang dari tab Arsip.`)) return;
-    await tandaiGrup(L, '🗄️ arsip'); addLog('ARSIP MASAL PERMINTAAN', L.length + ' permintaan'); await loadDaftarPermintaan();
+    if (await tandaiGrup(L, '🗄️ arsip')) addLog('ARSIP MASAL PERMINTAAN', L.length + ' permintaan'); await loadDaftarPermintaan();
 }
 NS.tandaiSemuaCetak = tandaiSemuaCetak;
 
