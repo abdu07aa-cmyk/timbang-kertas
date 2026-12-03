@@ -874,14 +874,15 @@ const tbEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&a
 const tbU = s => String(s == null ? '' : s).trim().toUpperCase();
 const tbCanon = s => String(s || '').trim().split(/[\s(]/)[0].toUpperCase().replace(/[^A-Z0-9]/g, '');
 const tbN = n => Number(n || 0).toLocaleString('id-ID');
-async function loadTimbangan() {
+let tbAutoT = null, tbJml = null;
+async function loadTimbangan(diam) {
   const host = document.getElementById('gpMain'); if (!host) return;
   let card = document.getElementById('tbCard');
   if (!card) { host.insertAdjacentHTML('afterbegin', '<div class="card" id="tbCard"><div class="card-title"><span>📦 Kertas dari Timbangan (menunggu diterima)</span><button class="btn-export" onclick="GP.mods.masuk.loadTimbangan()" style="width:auto;padding:6px 12px;font-size:12px;">🔄 Refresh</button></div><div id="tbList"></div></div>'); }
   const el = document.getElementById('tbList');
   const tsb = GP.tsb;
   if (!tsb) { el.innerHTML = '<div class="info-text">Data Timbangan tidak tersedia.</div>'; return; }
-  el.innerHTML = '<div class="info-text">⏳ Memuat...</div>';
+  if (!diam) el.innerHTML = '<div class="info-text">⏳ Memuat...</div>';
   const { data: notas, error } = await tsb.from('serah_terima').select('id,no_dokumen,no_pi,brand,jenis_kertas,watermark,size_kertas,gsm,leaves,total_bundles,status,admin_setuju_at').eq('status', 'Disepakati').order('id', { ascending: false }).limit(200);
   if (error) { el.innerHTML = '<div style="color:#b91c1c">❌ ' + tbEsc(error.message) + '</div>'; return; }
   const docs = (notas || []).map(n => n.no_dokumen);
@@ -891,6 +892,9 @@ async function loadTimbangan() {
     sudah = new Set((mi || []).map(x => x.surat_jalan));
   }
   tbRows = (notas || []).filter(n => !sudah.has(n.no_dokumen));
+  if (!tbAutoT) tbAutoT = setInterval(() => { if (!document.getElementById('tbCard')) { clearInterval(tbAutoT); tbAutoT = null; tbJml = null; return; } if (!document.hidden) loadTimbangan(true); }, 12000);
+  if (tbJml !== null && tbRows.length > tbJml && typeof GP.toast === 'function') GP.toast('🔔 Ada kertas baru dari Timbangan siap diterima (' + tbRows.length + ')', 'success');
+  tbJml = tbRows.length;
   // info tambahan: nota yang masih Menunggu persetujuan (belum bisa diterima) & yang sudah pernah diterima
   let tunggu = [];
   try { const r2 = await tsb.from('serah_terima').select('no_dokumen,no_pi,brand,jenis_kertas,size_kertas,total_bundles,admin_setuju_oleh,leader_setuju_oleh').eq('status', 'Menunggu').order('id', { ascending: false }).limit(50); tunggu = r2.data || []; } catch (e) { }
