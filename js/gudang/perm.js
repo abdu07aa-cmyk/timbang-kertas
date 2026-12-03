@@ -290,6 +290,7 @@ const NS = GP.mods.perm = {};
 
         try { manualMap = isAdminUser ? await manualBelumTerhubung(allRequests.filter(r => ['PENDING', 'DISETUJUI'].includes(r.status)).map(r => r.detail_id)) : {}; } catch (e) { manualMap = {}; }
         try { const ids = [...new Set(allRequests.map(r => r.detail_id).filter(Boolean))]; piQty = {}; if (ids.length) { const pr = await sb.from('pi_detail').select('id,qty_pi').in('id', ids); (pr.data || []).forEach(x => piQty[x.id] = x.qty_pi); } } catch (e) { }
+        await muatTandaLog();
         renderDaftar();
         
     }
@@ -988,7 +989,14 @@ NS.catatLeader = catatLeader;
 /* ===== Penanda cetak/arsip + tab + ringkasan per PI ===== */
 const PRINT_RE = /\[(🖨️ dicetak|🗄️ arsip) ([^\]]*)\]/;
 const catBersih = t => String(t || '').replace(/\s*\[(?:🖨️ dicetak|🗄️ arsip|⚠️ Leader:)[^\]]*\]/g, '').trim();
-const sudahCetak = r => PRINT_RE.test(String(r.catatan || ''));
+let tandaLog = {};   // cadangan: penanda cetak/arsip yang disimpan di Log bila database menolak update catatan
+function tanda(r) { const m = PRINT_RE.exec(String(r.catatan || '')); if (m) return m; const t = tandaLog[r.id]; return t ? [null, t.j, t.s] : null; }
+async function muatTandaLog() {
+    tandaLog = {};
+    try { const { data } = await GP.tsb.from('log_aktivitas_timbang').select('detail').eq('aksi', 'TANDA PERMINTAAN').order('id', { ascending: false }).limit(1500);
+        (data || []).forEach(l => { try { const o = JSON.parse(l.detail); (o.ids || []).forEach(i => { if (!tandaLog[i]) tandaLog[i] = { j: o.j, s: o.s }; }); } catch (e) { } }); } catch (e) { }
+}
+const sudahCetak = r => !!tanda(r);
 const manualTutup = r => String(r.catatan || '').includes('[dikirim manual]');
 const arsipOtomatis = r => r.status === 'SELESAI' && (sudahCetak(r) || manualTutup(r));
 function lolosK(r, k) {
@@ -1001,13 +1009,13 @@ function lolosK(r, k) {
 const lolosTab = r => lolosK(r, activeStatus);
 function cetakNote(r) {
     if (r.status !== 'SELESAI' || manualTutup(r)) return '';
-    const m = PRINT_RE.exec(String(r.catatan || ''));
+    const m = tanda(r);
     if (m) return `<div class="sub" style="color:#15803d;">${m[1] === '🖨️ dicetak' ? '🖨️ Sudah dicetak' : '🗄️ Diarsipkan'} ${esc(m[2])}</div>`;
     return `<div style="margin-top:5px"><span style="display:inline-block;background:#fff7ed;border:1.5px solid #fb923c;color:#c2410c;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:700;white-space:nowrap">🖨️ BELUM DICETAK</span> <button type="button" class="btn-small" onclick="GP.mods.perm.arsipkan(${r.id})">🗄️ Arsipkan</button></div>`;
 }
 async function tandaiGrup(g, jenis) {
     const stamp = new Date().toLocaleString('id-ID', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-    const todo = g.filter(x => !PRINT_RE.test(String(x.catatan || '')));
+    const todo = g.filter(x => !tanda(x));
     if (!todo.length) return true;
     const tag = '[' + jenis + ' ' + stamp + ']';
     let ok = false, err = '';
@@ -1018,7 +1026,9 @@ async function tandaiGrup(g, jenis) {
         for (const x of todo) { const baru = (String(x.catatan || '') + ' ' + tag).trim(); const u = await sb.from('permintaan_produksi').update({ catatan: baru }).eq('id', x.id).select(); if (u.error || !u.data || !u.data.length) { ok = false; err = err || (u.error ? u.error.message : 'ditolak database (RLS)'); break; } }
     }
     if (ok) { todo.forEach(x => { x.catatan = (String(x.catatan || '') + ' ' + tag).trim(); }); return true; }
-    alert('❌ Penanda tidak bisa disimpan: ' + err + '\n\nJalankan dulu file supabase_gudang_tandai_cetak.sql di SQL Editor Supabase GUDANG PRO, lalu coba lagi.');
+    // cadangan terakhir: simpan penanda di Log (tidak bergantung pada izin tabel permintaan)
+    try { await GP.log('TANDA PERMINTAAN', JSON.stringify({ ids: todo.map(x => x.id), j: jenis, s: stamp })); todo.forEach(x => { tandaLog[x.id] = { j: jenis, s: stamp }; }); return true; } catch (e) { }
+    alert('❌ Penanda tidak bisa disimpan: ' + err);
     return false;
 }
 async function arsipkan(id) {
@@ -1112,6 +1122,8 @@ NS.editSelesai = editSelesai;
 NS.catLeaderOf = catLeaderOf;
 NS.catLeaderTxt = catLeaderTxt;
 NS.catatLeader = catatLeader;
+NS.tanda = tanda;
+NS.muatTandaLog = muatTandaLog;
 NS.lolosK = lolosK;
 NS.cetakNote = cetakNote;
 NS.tandaiGrup = tandaiGrup;
