@@ -242,7 +242,7 @@ const NS = GP.mods.dash = {};
         // TARIK KELEBIHAN BARANG MASUK KE STOK PENDUKUNG
         // ============================================================
         function normEq(a, b) {
-            return (a || '') === (b || '');
+            const n = v => String(v == null ? '' : v).trim().replace(/\s+/g, ' ').toUpperCase(); return n(a) === n(b);
         }
         
         async function doTarikKeStokPendukung(detailId, jumlahTarik, kategoriBrand, onSuccess) {
@@ -277,8 +277,8 @@ const NS = GP.mods.dash = {};
             try {
                 const { data: candidates } = await sb.from('stok_pendukung')
                     .select('*')
-                    .eq('brand', targetBrand)
-                    .eq('jenis', detailItem.jenis);
+                    .ilike('brand', String(targetBrand).replace(/[\\%_]/g, '\\$&'))
+                    .ilike('jenis', String(detailItem.jenis || '').replace(/[\\%_]/g, '\\$&'));
                 const existingStok = (candidates || []).find(c => normEq(c.size, detailItem.size) && normEq(c.papers, detailItem.paper));
                 
                 let stokPendukungId;
