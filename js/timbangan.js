@@ -1250,7 +1250,7 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
             if (r.status === 'Diminta') acts += `<button class="mini" style="background:#f59e0b" data-act="editqty" data-id="${r.id}">✏️ Ubah qty</button>`;
             if (AKTIF.includes(r.status) && !nota) acts += `<button class="mini" style="background:#ef4444" data-act="batal" data-id="${r.id}">✖ Batalkan</button>`;
         }
-        if (SELESAI_ST.includes(r.status)) acts += arsipSet.has(r.id) ? `<button class="mini" style="background:#0891b2" data-act="bukaarsip" data-id="${r.id}">📤 Buka dari arsip</button>` : `<button class="mini" style="background:#475569" data-act="arsip" data-id="${r.id}">🗄️ Arsipkan</button>`;
+        if (arsipSet.has(r.id) || SELESAI_ST.includes(r.status) || (user && user.role === 'admin' && !nota)) acts += arsipSet.has(r.id) ? `<button class="mini" style="background:#0891b2" data-act="bukaarsip" data-id="${r.id}">📤 Buka dari arsip</button>` : `<button class="mini" style="background:#475569" data-act="arsip" data-id="${r.id}">🗄️ Arsipkan</button>`;
         if (nota) acts += `<button class="mini" style="background:#8b5cf6" data-act="gotonota" data-id="${r.id}">🧾 Lihat nota</button>`;
         if (r.box_siap > 0 || dt > 0) acts += `<button class="mini" style="background:#0891b2" data-act="lihat" data-id="${r.id}">📋 Lihat timbangan</button>`;
         const stokInfo = (role === 'leader' && aktifL) ? `<span class="${stok > 0 ? 'good' : 'stok-nol'}">Stok tersedia: ${stok}</span>` : '';
@@ -1271,7 +1271,7 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
             const s = $(pre + 'Search').value.trim().toLowerCase();
             let list = pmData.filter(r => f === 'SEMUA' ? true : f === 'ARSIP' ? arsipSet.has(r.id) : arsipSet.has(r.id) ? false : f === 'AKTIF' ? AKTIF.includes(r.status) : f === 'SELESAI' ? SELESAI_ST.includes(r.status) : r.status === f);
             if (s) list = list.filter(r => [r.no_pi, r.brand, r.jenis_kertas, r.watermark, r.size_kertas, r.status, '#' + r.id].join(' ').toLowerCase().includes(s));
-            const count = st => pmData.filter(r => r.status === st).length;
+            const count = st => pmData.filter(r => r.status === st && !arsipSet.has(r.id)).length;
             $(pre + 'Pills').innerHTML = AKTIF.map(st => `<span class="pill" style="background:${STATUS_WARNA[st]}">${st}: ${count(st)}</span>`).join('');
             const belumArsip = pmData.filter(r => SELESAI_ST.includes(r.status) && !arsipSet.has(r.id)).length;
             const banner = (belumArsip > 0 && f !== 'ARSIP' && f !== 'SEMUA') ? `<div style="margin-bottom:10px;padding:10px;border:1.5px solid #fdba74;background:#fff7ed;border-radius:10px;font-size:13px">✅ <b>${belumArsip} permintaan sudah selesai</b> (diterima/dibatalkan)${f === 'SELESAI' ? '' : ' dan tidak tampil di daftar Aktif'}. Arsipkan supaya tidak menumpuk — data tidak hilang, bisa dibuka lagi lewat filter 🗄️ Arsip.<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${f === 'SELESAI' ? '' : '<button class="mini" style="background:#0891b2" data-act="lihatselesai">👁️ Lihat yang selesai</button>'}<button class="mini" style="background:#475569" data-act="arsipsemua">🗄️ Arsipkan semua yang selesai (${belumArsip})</button></div></div>` : '';
@@ -1315,7 +1315,14 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
         const stok = stokMap[specKey(r.size_kertas, r.gsm, r.leaves, r.jenis_kertas, r.watermark)] || 0;
         let ok = false;
         if (act === 'lihat') { await lihatTimbangan(r); return; }
-        if (act === 'arsip') { if (await tulisArsip([id], 'ARSIP PERMINTAAN')) { arsipSet.add(id); renderPermintaan(); } return; }
+        if (act === 'arsip') {
+            if (!SELESAI_ST.includes(r.status)) {
+                if (!(user && user.role === 'admin')) { alert('Hanya Admin yang bisa mengarsipkan permintaan yang masih aktif.'); return; }
+                if (!confirm(`Arsipkan permintaan #${r.id} yang masih berstatus "${r.status}"?\n\nPermintaan hanya DISEMBUNYIKAN dari daftar. Statusnya tidak berubah dan masih dihitung di kuota PI.\nKalau memang batal, gunakan "✖ Batalkan" dulu.\nBisa dibuka lagi lewat filter 🗄️ Arsip.`)) return;
+            }
+            if (await tulisArsip([id], 'ARSIP PERMINTAAN')) { arsipSet.add(id); renderPermintaan(); }
+            return;
+        }
         if (act === 'bukaarsip') { if (await tulisArsip([id], 'BUKA ARSIP PERMINTAAN')) { arsipSet.delete(id); renderPermintaan(); } return; }
         if (act === 'gotonota') { const n = stMap[r.id]; $('ntFilter').value = 'SEMUA'; $('ntSearch').value = n ? n.no_dokumen : ''; showPage('page8'); return; }
         if (act === 'stok') {
