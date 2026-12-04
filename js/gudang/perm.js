@@ -750,9 +750,13 @@ const NS = GP.mods.perm = {};
         } else if (qty !== r.approved_qty && !confirm(`Jumlah (${fmt(qty)}) berbeda dari yang disetujui (${fmt(r.approved_qty)}). Lanjutkan?`)) return;
         const { data: { user } } = await sb.auth.getUser();
         const today = new Date().toISOString().split('T')[0];
+        /* tanggal histori = tanggal DIBUTUHKAN (barang sudah keluar saat itu); tanggal input asli dicatat di keterangan */
+        const tglButuh = /^\d{4}-\d{2}-\d{2}$/.test(String(r.tanggal_dibutuhkan || '').slice(0, 10)) ? String(r.tanggal_dibutuhkan).slice(0, 10) : '';
+        const tglKeluar = (tglButuh && tglButuh < today) ? tglButuh : today;
+        const infoInput = tglKeluar !== today ? ' · diinput ' + today.split('-').reverse().join('/') : '';
         const ins = await sb.from('barang_keluar').insert([{
-            detail_id: r.detail_id, tanggal: today, qty: qty,
-            keterangan: `Permintaan produksi #${r.id} (${namaPendek(r.requested_by)})`, created_by: user.email
+            detail_id: r.detail_id, tanggal: tglKeluar, qty: qty,
+            keterangan: `Permintaan produksi #${r.id} (${namaPendek(r.requested_by)})${infoInput}`, created_by: user.email
         }]).select();
         if (ins.error) { alert('Gagal mencatat barang keluar: ' + ins.error.message); return; }
         const upd = await sb.from('permintaan_produksi').update({
