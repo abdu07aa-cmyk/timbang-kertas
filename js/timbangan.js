@@ -325,9 +325,9 @@
         fillMpPilih();
         $('brandList').innerHTML = [...new Set(piList.map(p => p.brand))].map(b => `<option value="${esc(b)}">`).join('');
         fillStPi(); $('sizeList').innerHTML = allSizes().map(s => `<option value="${esc(s)}">`).join('');
-        const f = (id, list) => fillSelect(id, list, v => v === 'AKTIF' ? 'Aktif (belum selesai)' : v === 'SEMUA' ? 'Semua status' : v);
-        f('pmFilter', ['AKTIF', 'SEMUA', 'Diminta', 'Diproses', 'Produksi', 'Siap', 'Diterima', 'Dibatalkan']);
-        f('qFilter', ['AKTIF', 'SEMUA', 'Diminta', 'Diproses', 'Produksi', 'Siap', 'Diterima', 'Dibatalkan']);
+        const f = (id, list) => fillSelect(id, list, v => v === 'AKTIF' ? 'Aktif (belum selesai)' : v === 'SELESAI' ? 'Selesai (belum diarsipkan)' : v === 'ARSIP' ? '🗄️ Arsip' : v === 'SEMUA' ? 'Semua status' : v);
+        f('pmFilter', ['AKTIF', 'SELESAI', 'ARSIP', 'SEMUA', 'Diminta', 'Diproses', 'Produksi', 'Siap', 'Diterima', 'Dibatalkan']);
+        f('qFilter', ['AKTIF', 'SELESAI', 'ARSIP', 'SEMUA', 'Diminta', 'Diproses', 'Produksi', 'Siap', 'Diterima', 'Dibatalkan']);
     }
     async function loadMasterData() {
         const [d, e, a, b, c, w, us] = await Promise.all([
@@ -1201,8 +1201,27 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
         pmTimbang = {}; pmBox = {}; (b.data || []).forEach(x => { pmTimbang[x.permintaan_id] = x.bundles; pmBox[x.permintaan_id] = x.jumlah_box; });
         stokMap = {}; (c.data || []).forEach(x => stokMap[specKey(x.size_kertas, x.gsm, x.leaves, x.jenis_kertas, x.watermark)] = x.qty);
         stMap = {}; (n.data || []).forEach(x => stMap[x.permintaan_id] = x);
+        await muatArsip();
         renderPermintaan();
         if (curRole() === 'admin') { await loadGpPi(); fillPmPi(); onPmPiInput(true); } else fillLcPm();
+    }
+    /* ===== ARSIP PERMINTAAN (disimpan di log aktivitas, tanpa ubah database) ===== */
+    const SELESAI_ST = ['Diterima', 'Dibatalkan'];
+    let arsipSet = new Set();
+    async function muatArsip() {
+        try {
+            const { data, error } = await supabase.from('log_aktivitas_timbang').select('id,aksi,detail').in('aksi', ['ARSIP PERMINTAAN', 'BUKA ARSIP PERMINTAAN']).order('id', { ascending: true }).limit(5000);
+            if (error) { console.error(error); return; }
+            const st = new Set();
+            (data || []).forEach(x => { const m = /#(\d+)/.exec(x.detail || ''); if (!m) return; const id = parseInt(m[1]); if (x.aksi === 'ARSIP PERMINTAAN') st.add(id); else st.delete(id); });
+            arsipSet = st;
+        } catch (e) { console.error(e); }
+    }
+    async function tulisArsip(ids, aksi) {
+        const rows = ids.map(id => ({ pengguna: user?.nama || '-', role: user?.role || '-', aksi, detail: '#' + id }));
+        const { error } = await supabase.from('log_aktivitas_timbang').insert(rows);
+        if (error) { alert('❌ Gagal menyimpan arsip: ' + error.message); return false; }
+        return true;
     }
     function cardHtml(r, role) {
         const warna = STATUS_WARNA[r.status] || '#64748b';
@@ -1231,11 +1250,12 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
             if (r.status === 'Diminta') acts += `<button class="mini" style="background:#f59e0b" data-act="editqty" data-id="${r.id}">✏️ Ubah qty</button>`;
             if (AKTIF.includes(r.status) && !nota) acts += `<button class="mini" style="background:#ef4444" data-act="batal" data-id="${r.id}">✖ Batalkan</button>`;
         }
+        if (SELESAI_ST.includes(r.status)) acts += arsipSet.has(r.id) ? `<button class="mini" style="background:#0891b2" data-act="bukaarsip" data-id="${r.id}">📤 Buka dari arsip</button>` : `<button class="mini" style="background:#475569" data-act="arsip" data-id="${r.id}">🗄️ Arsipkan</button>`;
         if (nota) acts += `<button class="mini" style="background:#8b5cf6" data-act="gotonota" data-id="${r.id}">🧾 Lihat nota</button>`;
         if (r.box_siap > 0 || dt > 0) acts += `<button class="mini" style="background:#0891b2" data-act="lihat" data-id="${r.id}">📋 Lihat timbangan</button>`;
         const stokInfo = (role === 'leader' && aktifL) ? `<span class="${stok > 0 ? 'good' : 'stok-nol'}">Stok tersedia: ${stok}</span>` : '';
         return `<div class="pcard" style="border-left-color:${warna}">
-            <div class="top"><span class="pi">#${r.id} · ${esc(r.no_pi)} · ${esc(r.brand)}</span><span class="badge" style="background:${warna}">${esc(r.status)}</span></div>
+            <div class="top"><span class="pi">#${r.id} · ${esc(r.no_pi)} · ${esc(r.brand)}</span><span class="badge" style="background:${warna}">${esc(r.status)}${arsipSet.has(r.id) ? ' · 🗄️ arsip' : ''}</span></div>
             <div class="spec">🧻 <b>${esc(r.jenis_kertas)}</b> · 💧 ${esc(r.watermark)} · 📏 ${esc(r.size_kertas)} · ${r.gsm} gsm · ${r.leaves} leaves</div>
             <div class="nums">${qtyPiSpan(r)}<span>Diminta: <b>${r.qty_minta}</b></span><span>Box siap: <b>${r.box_siap}</b></span><span>Estimasi: <b>${r.qty_siap}</b></span>${aktifL && kurang > 0 ? `<span>Kurang (est.): <b>${kurang}</b></span>` : ''}${stokInfo ? `<span>${stokInfo}</span>` : ''}${sel ? `<span>${sel}</span>` : ''}</div>
             ${r.catatan ? `<div class="meta">📝 Admin: ${esc(r.catatan)}</div>` : ''}
@@ -1249,17 +1269,21 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
             if (curRole() !== role) return;
             const f = $(pre + 'Filter').value || 'AKTIF';
             const s = $(pre + 'Search').value.trim().toLowerCase();
-            let list = pmData.filter(r => f === 'SEMUA' ? true : f === 'AKTIF' ? AKTIF.includes(r.status) : r.status === f);
+            let list = pmData.filter(r => f === 'SEMUA' ? true : f === 'ARSIP' ? arsipSet.has(r.id) : arsipSet.has(r.id) ? false : f === 'AKTIF' ? AKTIF.includes(r.status) : f === 'SELESAI' ? SELESAI_ST.includes(r.status) : r.status === f);
             if (s) list = list.filter(r => [r.no_pi, r.brand, r.jenis_kertas, r.watermark, r.size_kertas, r.status, '#' + r.id].join(' ').toLowerCase().includes(s));
             const count = st => pmData.filter(r => r.status === st).length;
             $(pre + 'Pills').innerHTML = AKTIF.map(st => `<span class="pill" style="background:${STATUS_WARNA[st]}">${st}: ${count(st)}</span>`).join('');
-            $(pre + 'List').innerHTML = list.length ? list.map(r => cardHtml(r, role)).join('') : '<div style="text-align:center;padding:16px;color:#64748b;">📭 Tidak ada permintaan</div>';
+            const belumArsip = pmData.filter(r => SELESAI_ST.includes(r.status) && !arsipSet.has(r.id)).length;
+            const banner = (belumArsip > 0 && f !== 'ARSIP' && f !== 'SEMUA') ? `<div style="margin-bottom:10px;padding:10px;border:1.5px solid #fdba74;background:#fff7ed;border-radius:10px;font-size:13px">✅ <b>${belumArsip} permintaan sudah selesai</b> (diterima/dibatalkan)${f === 'SELESAI' ? '' : ' dan tidak tampil di daftar Aktif'}. Arsipkan supaya tidak menumpuk — data tidak hilang, bisa dibuka lagi lewat filter 🗄️ Arsip.<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">${f === 'SELESAI' ? '' : '<button class="mini" style="background:#0891b2" data-act="lihatselesai">👁️ Lihat yang selesai</button>'}<button class="mini" style="background:#475569" data-act="arsipsemua">🗄️ Arsipkan semua yang selesai (${belumArsip})</button></div></div>` : '';
+            $(pre + 'List').innerHTML = banner + (list.length ? list.map(r => cardHtml(r, role)).join('') : '<div style="text-align:center;padding:16px;color:#64748b;">📭 Tidak ada permintaan</div>');
         });
     }
     ['pmFilter', 'qFilter'].forEach(id => $(id).addEventListener('change', renderPermintaan));
     ['pmSearch', 'qSearch'].forEach(id => $(id).addEventListener('input', renderPermintaan));
     ['pmList', 'qList'].forEach(cid => $(cid).addEventListener('click', e => {
         const b = e.target.closest('button[data-act]'); if (!b) return;
+        if (b.dataset.act === 'lihatselesai') { const pre = cid === 'pmList' ? 'pm' : 'q'; $(pre + 'Filter').value = 'SELESAI'; renderPermintaan(); return; }
+        if (b.dataset.act === 'arsipsemua') { arsipSemuaSelesai(); return; }
         aksiPermintaan(b.dataset.act, parseInt(b.dataset.id));
     }));
 
@@ -1278,6 +1302,12 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
         await dialog({ title: '⚖️ Hasil timbang bersama', info, ok: 'Tutup' });
     }
 
+    async function arsipSemuaSelesai() {
+        const ids = pmData.filter(r => SELESAI_ST.includes(r.status) && !arsipSet.has(r.id)).map(r => r.id);
+        if (!ids.length) return;
+        if (!confirm(`Arsipkan ${ids.length} permintaan yang sudah selesai (diterima/dibatalkan)?\nData tidak dihapus; bisa dibuka lagi lewat filter 🗄️ Arsip.`)) return;
+        if (await tulisArsip(ids, 'ARSIP PERMINTAAN')) { ids.forEach(i => arsipSet.add(i)); renderPermintaan(); alert('✅ ' + ids.length + ' permintaan diarsipkan.'); }
+    }
     async function aksiPermintaan(act, id) {
         const r = pmData.find(x => x.id === id); if (!r) return;
         const ringkas = `<b>#${r.id} · PI ${esc(r.no_pi)} · ${esc(r.brand)}</b><br>${esc(r.jenis_kertas)} · ${esc(r.watermark)} · ${esc(r.size_kertas)} · ${r.gsm}gsm · ${r.leaves}lv<br>Diminta ${r.qty_minta} bundle | disiapkan ${r.box_siap} box (estimasi ${r.qty_siap} bundle)`;
@@ -1285,6 +1315,8 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
         const stok = stokMap[specKey(r.size_kertas, r.gsm, r.leaves, r.jenis_kertas, r.watermark)] || 0;
         let ok = false;
         if (act === 'lihat') { await lihatTimbangan(r); return; }
+        if (act === 'arsip') { if (await tulisArsip([id], 'ARSIP PERMINTAAN')) { arsipSet.add(id); renderPermintaan(); } return; }
+        if (act === 'bukaarsip') { if (await tulisArsip([id], 'BUKA ARSIP PERMINTAAN')) { arsipSet.delete(id); renderPermintaan(); } return; }
         if (act === 'gotonota') { const n = stMap[r.id]; $('ntFilter').value = 'SEMUA'; $('ntSearch').value = n ? n.no_dokumen : ''; showPage('page8'); return; }
         if (act === 'stok') {
             if (!requireRole('leader')) return;
