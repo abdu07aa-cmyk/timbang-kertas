@@ -162,11 +162,16 @@ async function loadHist(){
   const hd = pids.length ? (await sb.from('pi_header').select('id,no_pi').in('id', pids)).data || [] : [];
   const dm = {}; det.forEach(d => dm[d.id] = d); const hm = {}; hd.forEach(h => hm[h.id] = h.no_pi);
   const tot = rows.reduce((a, r) => a + Number(r.qty || 0), 0);
+  /* tanggal tampil = tanggal DIBUTUHKAN dari Permintaan Produksi (jika lebih awal dari tanggal input) */
+  const pmIds = [...new Set(rows.map(r => (/^Permintaan produksi #(\d+)/.exec(String(r.keterangan || '')) || [])[1]).filter(Boolean).map(Number))];
+  const butuhMap = {};
+  if (pmIds.length) { const pm = await sb.from('permintaan_produksi').select('id,tanggal_dibutuhkan').in('id', pmIds); (pm.data || []).forEach(p => { if (p.tanggal_dibutuhkan) butuhMap[p.id] = String(p.tanggal_dibutuhkan).slice(0, 10); }); }
+  const tglTampil = r => { const m = /^Permintaan produksi #(\d+)/.exec(String(r.keterangan || '')); const b = m && butuhMap[Number(m[1])]; return (b && b < String(r.tanggal)) ? b : r.tanggal; };
   const tglId = t => { const p = String(t || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : esc(t); };
   el.innerHTML = `<div style="margin-bottom:10px;padding:10px;background:#fee2e2;border-radius:8px;font-size:13px">📊 Total Keluar (periode): <b style="color:#b91c1c">${fmt(tot)}</b> | Jumlah Transaksi: ${rows.length}</div>` +
     rows.map(r => { const d = dm[r.detail_id] || {}; const oleh = esc(String(r.created_by || '').split('@')[0]);
       return `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;margin-bottom:8px;background:#fff">
-        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font-size:13px;color:#475569">📅 ${tglId(r.tanggal)}</span><b style="font-size:17px;color:#b91c1c">${fmt(r.qty)} <span style="font-size:11px;font-weight:600;color:#64748b">pcs</span></b></div>
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font-size:13px;color:#475569">📅 ${tglId(tglTampil(r))}${tglTampil(r) !== r.tanggal ? ` <span style="font-size:11px;color:#94a3b8">(diinput ${tglId(r.tanggal)})</span>` : ''}</span><b style="font-size:17px;color:#b91c1c">${fmt(r.qty)} <span style="font-size:11px;font-weight:600;color:#64748b">pcs</span></b></div>
         <div style="font-weight:600;font-size:14px;margin-top:4px;word-break:break-word">${esc(d.brand)} ${esc(d.jenis)}</div>
         <div style="font-size:12px;color:#64748b;word-break:break-word">PI: ${esc(hm[d.pi_id] || '-')}</div>
         ${r.keterangan ? `<div style="font-size:13px;margin-top:6px;padding:6px 8px;background:#f8fafc;border-radius:6px;word-break:break-word">${esc(r.keterangan)}</div>` : ''}
