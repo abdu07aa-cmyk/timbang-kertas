@@ -15,8 +15,8 @@ NS.mount = async function(host){
     '<div id="klrBanner"></div><button class="btn-primary" id="klrSave" style="margin-top:12px">Simpan Barang Keluar</button><div id="klrMsg" style="margin-top:8px;font-size:13px"></div></div>' +
     '<div class="card" id="klrPenuhCard" style="display:none"><div class="card-title">🎯 Status Pemenuhan PI</div><div id="klrPenuh"></div></div>' +
     '<div class="card"><div class="card-title">📋 Histori Barang Keluar</div>' +
-    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input type="date" id="klrF1" style="flex:1;min-width:140px"><input type="date" id="klrF2" style="flex:1;min-width:140px"><button id="klrCsv" style="background:#10b981;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">📎 Export</button><button id="klrSampah" style="background:#64748b;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">♻️ Pulihkan yang terhapus</button></div>' +
-    '<div id="klrList" style="overflow-x:auto"></div></div></div>';
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><div style="flex:1;min-width:140px"><label style="font-size:12px;color:#64748b">Dari tanggal</label><input type="date" id="klrF1"></div><div style="flex:1;min-width:140px"><label style="font-size:12px;color:#64748b">Sampai tanggal</label><input type="date" id="klrF2"></div><button id="klrCsv" style="background:#10b981;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">📎 Export</button><button id="klrSampah" style="background:#64748b;color:#fff;border:0;border-radius:8px;padding:8px 14px;cursor:pointer">♻️ Pulihkan yang terhapus</button></div>' +
+    '<div id="klrList"></div></div></div>';
   /* tanggal dikosongkan: riwayat PI tampil lengkap (filter tanggal opsional) */
   document.getElementById('klrF1').onchange = document.getElementById('klrF2').onchange = () => loadHist();
   document.getElementById('klrCsv').onclick = exportCsv; document.getElementById('klrSampah').onclick = () => NS.sampah();
@@ -158,8 +158,15 @@ async function loadHist(){
   const hd = pids.length ? (await sb.from('pi_header').select('id,no_pi').in('id', pids)).data || [] : [];
   const dm = {}; det.forEach(d => dm[d.id] = d); const hm = {}; hd.forEach(h => hm[h.id] = h.no_pi);
   const tot = rows.reduce((a, r) => a + Number(r.qty || 0), 0);
-  el.innerHTML = `<div style="margin-bottom:10px;padding:10px;background:#fee2e2;border-radius:8px;font-size:13px">📊 Total Keluar (periode): <b style="color:#b91c1c">${fmt(tot)}</b> | Jumlah Transaksi: ${rows.length}</div>` + '<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;border-bottom:2px solid #e2e8f0"><th style="padding:6px">Tanggal</th><th>PI</th><th>Barang</th><th>Qty</th><th>Keterangan</th><th>Oleh</th>' + (GP.me.admin ? '<th></th>' : '') + '</tr></thead><tbody>' +
-    rows.map(r => { const d = dm[r.detail_id] || {}; return `<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:6px">${esc(r.tanggal)}</td><td>${esc(hm[d.pi_id] || '-')}</td><td>${esc(d.brand)} ${esc(d.jenis)}</td><td>${fmt(r.qty)}</td><td>${esc(r.keterangan)}</td><td>${esc(String(r.created_by || '').split('@')[0])}</td>` + (GP.me.admin ? `<td style="white-space:nowrap"><button onclick="GP.mods.keluar.editar(${r.id})" title="Edit">✏️</button> <button onclick="GP.mods.keluar.hapus(${r.id})" title="Hapus">🗑️</button></td>` : '') + '</tr>'; }).join('') + '</tbody></table>';
+  const tglId = t => { const p = String(t || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : esc(t); };
+  el.innerHTML = `<div style="margin-bottom:10px;padding:10px;background:#fee2e2;border-radius:8px;font-size:13px">📊 Total Keluar (periode): <b style="color:#b91c1c">${fmt(tot)}</b> | Jumlah Transaksi: ${rows.length}</div>` +
+    rows.map(r => { const d = dm[r.detail_id] || {}; const oleh = esc(String(r.created_by || '').split('@')[0]);
+      return `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;margin-bottom:8px;background:#fff">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><span style="font-size:13px;color:#475569">📅 ${tglId(r.tanggal)}</span><b style="font-size:17px;color:#b91c1c">${fmt(r.qty)} <span style="font-size:11px;font-weight:600;color:#64748b">pcs</span></b></div>
+        <div style="font-weight:600;font-size:14px;margin-top:4px;word-break:break-word">${esc(d.brand)} ${esc(d.jenis)}</div>
+        <div style="font-size:12px;color:#64748b;word-break:break-word">PI: ${esc(hm[d.pi_id] || '-')}</div>
+        ${r.keterangan ? `<div style="font-size:13px;margin-top:6px;padding:6px 8px;background:#f8fafc;border-radius:6px;word-break:break-word">${esc(r.keterangan)}</div>` : ''}
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:12px;color:#64748b"><span>👤 ${oleh || '-'}</span>` + (GP.me.admin ? `<span style="white-space:nowrap"><button onclick="GP.mods.keluar.editar(${r.id})" title="Edit" style="padding:6px 12px">✏️ Edit</button> <button onclick="GP.mods.keluar.hapus(${r.id})" title="Hapus" style="padding:6px 12px">🗑️</button></span>` : '') + `</div></div>`; }).join('');
 }
 function exportCsv(){
   if (!histRows.length) { alert('Tidak ada data untuk diexport'); return; }
