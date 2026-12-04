@@ -17,10 +17,12 @@ const NS = GP.mods.dash = {};
             const container = document.getElementById('gpMain');
             container.innerHTML = '<div style="text-align:center;padding:20px">Loading...</div>';
             
-            const { data: headers } = await sb.from('pi_header').select('*').order('created_at', { ascending: false });
-            const { data: details } = await sb.from('pi_detail').select('*').order('pi_id', { ascending: false }).order('id', { ascending: true });
-            const { data: masuk0 } = await sb.from('barang_masuk').select('*'); const masuk = (masuk0 || []).filter(x => !String(x.keterangan||'').startsWith('[📄'));
-            const { data: keluar } = await sb.from('barang_keluar').select('*');
+            /* ambil SEMUA baris (Supabase membatasi 1000 baris per permintaan) */
+            const ambilHalaman = async (mk) => { let out = [], dari = 0; for (;;) { const { data, error } = await mk().range(dari, dari + 999); if (error || !data) break; out = out.concat(data); if (data.length < 1000) break; dari += 1000; } return out; };
+            const headers = await ambilHalaman(() => sb.from('pi_header').select('*').order('created_at', { ascending: false }).order('id', { ascending: false }));
+            const details = await ambilHalaman(() => sb.from('pi_detail').select('*').order('pi_id', { ascending: false }).order('id', { ascending: true }));
+            const masuk0 = await ambilHalaman(() => sb.from('barang_masuk').select('*').order('id', { ascending: true })); const masuk = (masuk0 || []).filter(x => !String(x.keterangan||'').startsWith('[📄'));
+            const keluar = await ambilHalaman(() => sb.from('barang_keluar').select('*').order('id', { ascending: true }));
             
             const { data: stok } = await sb.from('stok_pendukung').select('*');
             stokPendukung = stok || [];
