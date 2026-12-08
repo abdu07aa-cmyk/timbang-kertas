@@ -786,7 +786,10 @@ const NS = GP.mods.perm = {};
     const hariKey = iso => { const d = new Date(iso); return d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0'); };
     function grupBukti(r) {
         const k = hariKey(r.processed_at);
-        return allRequests.filter(x => x.status === 'SELESAI' && x.no_pi === r.no_pi && x.requested_by === r.requested_by && x.processed_at && hariKey(x.processed_at) === k).sort((a, b) => a.id - b.id);
+        /* satu nota = satu hari + satu "gelombang cetak": item yang sudah dicetak (stempel waktu sama) tidak bercampur dengan item yang belum dicetak */
+        const stp = x => { const t = tanda(x); return t ? String(t[2] || t[1] || 'x') : ''; };
+        const sr = stp(r);
+        return allRequests.filter(x => x.status === 'SELESAI' && x.no_pi === r.no_pi && x.requested_by === r.requested_by && x.processed_at && hariKey(x.processed_at) === k && stp(x) === sr).sort((a, b) => a.id - b.id);
     }
     const bstNo = r => { const g = grupBukti(r); return 'BST-' + hariKey(r.processed_at) + '-' + String(g.length ? g[0].id : r.id).padStart(4, '0'); };
     const anak = r => allRequests.filter(x => x.id !== r.id && x.status !== 'DIBATALKAN' && x.status !== 'DITOLAK' && (x.parent_id === r.id || (x.catatan || '').includes('partial dari #' + r.id + '')));
