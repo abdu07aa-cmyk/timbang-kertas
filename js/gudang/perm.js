@@ -833,11 +833,12 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
     async function cetakBukti(id) {
         const r = allRequests.find(x => x.id === id); if (!r) return;
         let g = grupBukti(r);
-        {   // item lain dari PI & peminta yang sama tapi diserahkan di hari lain -> tawarkan dicetak gabungan
-            const semua = allRequests.filter(x => x.status === 'SELESAI' && x.no_pi === r.no_pi && x.requested_by === r.requested_by && x.processed_at).sort((a, b) => a.id - b.id);
-            if (semua.length > g.length) {
-                const perHari = {}; semua.forEach(x => { const k = fmtWaktu(x.processed_at).split(',')[0]; perHari[k] = (perHari[k] || 0) + 1; });
-                if (confirm(`PI ${r.no_pi} punya ${semua.length} item yang diserahkan di tanggal berbeda:\n` + Object.keys(perHari).map(k => `• ${k}: ${perHari[k]} item`).join('\n') + `\n\nOK = cetak GABUNGAN semua ${semua.length} item dalam satu nota.\nBatal = cetak hanya ${g.length} item tanggal ini.`)) g = semua;
+        {   // item lain dari PI & peminta yang sama, hari lain, yang BELUM pernah dicetak -> tawarkan dicetak gabungan
+            const idG = new Set(g.map(x => x.id));
+            const lain = allRequests.filter(x => x.status === 'SELESAI' && x.no_pi === r.no_pi && x.requested_by === r.requested_by && x.processed_at && !idG.has(x.id) && !sudahCetak(x)).sort((a, b) => a.id - b.id);
+            if (lain.length) {
+                const perHari = {}; lain.forEach(x => { const k = fmtWaktu(x.processed_at).split(',')[0]; perHari[k] = (perHari[k] || 0) + 1; });
+                if (confirm(`PI ${r.no_pi} masih punya ${lain.length} item lain yang BELUM dicetak (tanggal berbeda):\n` + Object.keys(perHari).map(k => `• ${k}: ${perHari[k]} item`).join('\n') + `\n\nOK = cetak GABUNGAN (${g.length + lain.length} item) dalam satu nota.\nBatal = cetak hanya ${g.length} item tanggal ini.\n(Item yang sudah pernah dicetak tidak ikut.)`)) g = g.concat(lain).sort((a, b) => a.id - b.id);
             }
         }
         const no = 'BST-' + hariKey(g[0].processed_at) + '-' + String(g[0].id).padStart(4, '0');
