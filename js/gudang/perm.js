@@ -851,35 +851,37 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         const kk = 'bst_ket_' + no; let ket = ''; try { ket = localStorage.getItem(kk) || ''; } catch (e) { }
         const jawab = prompt('Keterangan yang mau dicetak di nota (boleh dikosongkan):', ket); if (jawab === null) return;
         ket = jawab.trim(); try { localStorage.setItem(kk, ket); } catch (e) { }
-        const brands = [...new Set(g.map(x => x.brand).filter(Boolean))].join(', ');
+        const kodeBrand = (/\.([A-Za-z0-9&+ -]+?)\s*(?:\(|$)/.exec(String(r.no_pi || '')) || [])[1];
+        const brands = (kodeBrand && kodeBrand.trim()) || [...new Set(g.map(x => x.brand).filter(Boolean))].join(', ');
         const diterimaOleh = (g.find(x => x.diterima_oleh) || {}).diterima_oleh, diterimaAt = (g.find(x => x.diterima_at) || {}).diterima_at;
         const semuaTerima = g.every(x => x.diterima_at);
         const total = g.reduce((a, x) => a + (x.qty_diberikan || 0), 0);
         const baris = g.map((x, i) => {
             const sp = sisaPartial(x), rt = retMap[x.id] || {};
             const ket = [x.qty_diberikan !== x.qty_diminta ? (sp > 0 ? 'PARTIAL, sisa ' + fmt(sp) + ' menyusul' : 'berbeda dari permintaan') : 'sesuai', rt.NG ? 'NG ' + fmt(rt.NG) : '', rt.KURANG ? 'kurang ' + fmt(rt.KURANG) : ''].filter(Boolean).join(' · ');
-            return `<tr><td>${i + 1}</td><td style="text-align:left">${esc(x.jenis)}</td><td>${fmt(x.qty_diminta)}</td><td>${fmt(x.approved_qty)}</td><td><b>${fmt(x.qty_diberikan)}</b></td><td style="white-space:nowrap">${tglPendek(kunciKeluar(x))}</td><td style="text-align:left;font-size:9px">${esc(ket)}</td><td class="isi"></td><td class="isi"></td><td class="isi" style="width:22%"></td></tr>`;
+            const cat = (x.qty_diberikan !== x.qty_diminta || rt.NG || rt.KURANG) ? `<div style="font-size:8px;color:#b91c1c">${esc(ket)}</div>` : '';
+            return `<tr><td>${i + 1}</td><td style="text-align:left">${esc(x.jenis)}${cat}</td><td>${fmt(x.qty_diminta)}</td><td>${fmt(x.approved_qty)}</td><td><b>${fmt(x.qty_diberikan)}</b></td><td style="white-space:nowrap">${tglPendek(kunciKeluar(x))}</td><td class="isi"></td><td class="isi"></td><td class="isi" style="width:22%"></td></tr>`;
         }).join('');
-        const kecil = g.length > 7 ? ' style="font-size:9px"' : '';
+        const satuHal = g.length > 8;   // nota panjang: 1 lembar A4 penuh agar tetap terbaca (bukan 2 salinan setengah halaman)
+        const kecil = (!satuHal && g.length > 7) ? ' style="font-size:9px"' : '';
         const hal = (label, warna) => `<div class="hal"><div class="fit"><div class="hd"><div><b class="firma">THE ROLLING PAPER COMPANY</b><br><span class="jdl">BUKTI SERAH TERIMA BARANG KE PRODUKSI</span></div><div class="lbl" style="color:${warna};border-color:${warna};">${label}</div></div>
             <div class="nomor">No. ${no} &nbsp;|&nbsp; ${esc(waktuTxt)}</div>
             <div class="info"><b>PI:</b> ${esc(r.no_pi)} &nbsp;&nbsp; <b>Brand:</b> ${esc(brands)}</div>${ket ? '<div class="info"><b>Keterangan:</b> ' + esc(ket) + '</div>' : ''}
-            <table class="items"${kecil}><thead><tr><th>No</th><th>Barang / Jenis</th><th>Diminta</th><th>Disetujui</th><th>DISERAHKAN</th><th>Tgl Keluar</th><th>Keterangan</th><th>Diterima</th><th>NG/Kurang</th><th>Catatan Produksi</th></tr></thead><tbody>${baris}</tbody>
-            <tfoot><tr><td colspan="4" style="text-align:right"><b>Total diserahkan</b></td><td><b>${fmt(total)}</b></td><td colspan="5"></td></tr></tfoot></table>
+            <table class="items"${kecil}><thead><tr><th>No</th><th>Barang / Jenis</th><th>Diminta</th><th>Disetujui</th><th>DISERAHKAN</th><th>Tgl Keluar</th><th>Diterima</th><th>NG/Kurang</th><th>Catatan Produksi</th></tr></thead><tbody>${baris}</tbody>
+            <tfoot><tr><td colspan="4" style="text-align:right"><b>Total diserahkan</b></td><td><b>${fmt(total)}</b></td><td colspan="4"></td></tr></tfoot></table>
             ${perTgl.length > 1 ? '<div class="kond" style="margin-top:3px"><b>Rincian per tanggal keluar:</b> ' + perTgl.map(t => tglPendek(t.k) + ' = ' + fmt(t.q) + ' (' + t.n + ' item)').join(' &nbsp;|&nbsp; ') + '</div>' : ''}
             <div class="kond">Hitung &amp; cek kondisi saat serah terima, isi kolom <b>Diterima</b> dan <b>NG/Kurang</b>. Jika ada NG atau kekurangan, ajukan di aplikasi menu <b>Return Produksi</b> dengan menyebut <b>${no}</b>.</div>
-            <div class="kond" style="min-height:26px"><b>Catatan / kejanggalan dari Leader Produksi:</b> ${catLeaderOf(g) ? esc(catLeaderOf(g)) : '<br><br>'}</div>
             <div class="ttd"><div class="tb"><div>Diserahkan (Gudang)</div><div style="height:42px"></div><div class="tl"></div><b>${esc(namaPendek(r.processed_by))}</b></div>
             <div class="tb"><div>Diterima (Leader Produksi)</div><div style="height:42px"></div><div class="tl"></div><b>${esc(namaPendek(diterimaOleh || r.requested_by))}</b>${semuaTerima && diterimaAt ? `<div style="font-size:9px">Konfirmasi di aplikasi ${esc(fmtWaktu(diterimaAt))}</div>` : ''}</div></div>
             <div class="ft">Dicetak ${new Date().toLocaleString('id-ID')}</div></div></div>`;
         const css = `@page{size:A4 portrait;margin:0}*{margin:0;padding:0;box-sizing:border-box}body{font-family:Arial,sans-serif;font-size:11px;color:#000}
-            html,body{width:210mm;height:297mm;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}.lembar{width:210mm;height:296mm;display:block;overflow:hidden}.hal{display:block;width:210mm;height:148mm;padding:8mm 12mm 4mm;overflow:hidden;position:relative}.hal+.hal{border-top:1.5px dashed #888}.fit{width:100%}
+            html,body{width:210mm;height:295mm;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}.lembar{width:210mm;height:294mm;display:block;overflow:hidden}.hal{display:block;width:210mm;height:${satuHal ? '294mm' : '147mm'};padding:8mm 12mm 4mm;overflow:hidden;position:relative}.hal+.hal{border-top:1.5px dashed #888}.fit{width:100%}
             .hd{display:flex;justify-content:space-between;border-bottom:2px solid #1e3a8a;padding-bottom:3px}.firma{font-size:14px;color:#1e3a8a;letter-spacing:1px}.jdl{font-size:11px;font-weight:bold}
             .lbl{font-weight:bold;border:2px solid;padding:2px 8px;border-radius:5px;font-size:10px;height:fit-content}.nomor{background:#f1f5f9;text-align:center;font-weight:bold;padding:2px;margin:4px 0;font-size:10px}
-            .info{border:1px solid #999;padding:3px 6px;margin-bottom:4px}table.items{width:100%;border-collapse:collapse}table.items th,table.items td{border:1px solid #999;padding:2px 4px;text-align:center}table.items th{background:#1e3a8a;color:#fff;font-size:9px}table.items td.isi{width:15%}table.items tfoot td{background:#fef9c3}
+            .info{border:1px solid #999;padding:3px 6px;margin-bottom:4px}table.items{width:100%;border-collapse:collapse}table.items th,table.items td{border:1px solid #999;padding:${satuHal ? '5px 4px' : '2px 4px'};text-align:center}table.items th{background:#1e3a8a;color:#fff;font-size:9px}table.items td.isi{width:15%}table.items tfoot td{background:#fef9c3}
             .kond{border:1px dashed #666;padding:3px 6px;margin:5px 0;line-height:1.5;font-size:9.5px}.ttd{display:flex;justify-content:space-around;text-align:center;font-size:10px;margin-top:3px}.tb{width:44%}.tl{border-top:1px solid #000;margin-bottom:2px}.ft{margin-top:4px;text-align:center;font-size:8px;color:#555}`;
         const w = window.open('', '_blank'); if (!w) { alert('Pop-up diblokir browser. Izinkan pop-up lalu coba lagi.'); return; }
-        w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${no}</title><style>${css}</style></head><body><div class="lembar">${hal('ASLI - arsip Gudang', '#1e3a8a')}${hal('SALINAN - Leader Produksi', '#166534')}</div></body></html>`);
+        w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${no}</title><style>${css}</style></head><body><div class="lembar">${hal(satuHal ? 'ASLI / SALINAN' : 'ASLI - arsip Gudang', '#1e3a8a')}${satuHal ? '' : hal('SALINAN - Leader Produksi', '#166534')}</div></body></html>`);
         w.document.close(); setTimeout(() => { fitNota(w); w.print(); }, 300);
         addLog('CETAK BUKTI PRODUKSI', `${no} (${g.length} item) oleh ${currentUserEmail}`);
         if (isAdminUser) { await tandaiGrup(g, '🖨️ dicetak'); await loadDaftarPermintaan(); }
