@@ -844,6 +844,14 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
                 if (confirm(`PI ${r.no_pi} masih punya ${lain.length} item lain yang BELUM dicetak (tanggal berbeda):\n` + Object.keys(perHari).map(k => `• ${k}: ${perHari[k]} item`).join('\n') + `\n\nOK = cetak GABUNGAN (${g.length + lain.length} item) dalam satu nota.\nBatal = cetak hanya ${g.length} item tanggal ini.\n(Item yang sudah pernah dicetak tidak ikut.)`)) g = g.concat(lain).sort((a, b) => a.id - b.id);
             }
         }
+        {   // item lain di hari yang sama yang SUDAH dicetak (nota terpisah) -> tawarkan digabung jadi satu nota (cetak ulang)
+            const idG2 = new Set(g.map(x => x.id)), kHari = hariKey(r.processed_at);
+            const sama = allRequests.filter(x => x.status === 'SELESAI' && x.no_pi === r.no_pi && x.requested_by === r.requested_by && x.processed_at && hariKey(x.processed_at) === kHari && !idG2.has(x.id)).sort((a, b) => a.id - b.id);
+            if (sama.length) {
+                const daftar = sama.map(x => '• ' + (x.jenis || '-') + ' (' + fmt(x.qty_diberikan) + ')').join('\n');
+                if (confirm(`PI ${r.no_pi} hari ini punya ${sama.length} item lain yang sudah dicetak di nota terpisah:\n${daftar}\n\nOK = GABUNGKAN semua jadi 1 nota (${g.length + sama.length} item).\nBatal = cetak ${g.length} item ini saja.`)) g = g.concat(sama).sort((a, b) => a.id - b.id);
+            }
+        }
         const no = 'BST-' + hariKey(g[0].processed_at) + '-' + String(g[0].id).padStart(4, '0');
         /* tanggal KELUAR tiap item = tanggal dibutuhkan (jika lebih awal dari tanggal input), selain itu tanggal serah */
         const kunciKeluar = x => { const p = hariKey(x.processed_at), b = String(x.tanggal_dibutuhkan || '').slice(0, 10).replace(/-/g, ''); return (/^\d{8}$/.test(b) && b < p) ? b : p; };
