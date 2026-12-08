@@ -841,8 +841,13 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
             }
         }
         const no = 'BST-' + hariKey(g[0].processed_at) + '-' + String(g[0].id).padStart(4, '0');
-        const hariUnik = [...new Set(g.map(x => hariKey(x.processed_at)))];
-        const waktuTxt = hariUnik.length > 1 ? fmtWaktu(g[0].processed_at).split(',')[0] + ' s/d ' + fmtWaktu(g[g.length - 1].processed_at).split(',')[0] : fmtWaktu(r.processed_at);
+        /* tanggal KELUAR tiap item = tanggal dibutuhkan (jika lebih awal dari tanggal input), selain itu tanggal serah */
+        const kunciKeluar = x => { const p = hariKey(x.processed_at), b = String(x.tanggal_dibutuhkan || '').slice(0, 10).replace(/-/g, ''); return (/^\d{8}$/.test(b) && b < p) ? b : p; };
+        const tglPendek = k => k.slice(6, 8) + '/' + k.slice(4, 6) + '/' + k.slice(2, 4);
+        g = g.slice().sort((a, b) => kunciKeluar(a).localeCompare(kunciKeluar(b)) || a.id - b.id);
+        const hariUnik = [...new Set(g.map(kunciKeluar))];
+        const waktuTxt = hariUnik.length > 1 ? tglPendek(hariUnik[0]) + ' s/d ' + tglPendek(hariUnik[hariUnik.length - 1]) : tglPendek(hariUnik[0]);
+        const perTgl = hariUnik.map(k => ({ k, n: g.filter(x => kunciKeluar(x) === k).length, q: g.filter(x => kunciKeluar(x) === k).reduce((a, x) => a + (x.qty_diberikan || 0), 0) }));
         const kk = 'bst_ket_' + no; let ket = ''; try { ket = localStorage.getItem(kk) || ''; } catch (e) { }
         const jawab = prompt('Keterangan yang mau dicetak di nota (boleh dikosongkan):', ket); if (jawab === null) return;
         ket = jawab.trim(); try { localStorage.setItem(kk, ket); } catch (e) { }
@@ -853,14 +858,15 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         const baris = g.map((x, i) => {
             const sp = sisaPartial(x), rt = retMap[x.id] || {};
             const ket = [x.qty_diberikan !== x.qty_diminta ? (sp > 0 ? 'PARTIAL, sisa ' + fmt(sp) + ' menyusul' : 'berbeda dari permintaan') : 'sesuai', rt.NG ? 'NG ' + fmt(rt.NG) : '', rt.KURANG ? 'kurang ' + fmt(rt.KURANG) : ''].filter(Boolean).join(' · ');
-            return `<tr><td>${i + 1}</td><td style="text-align:left">${esc(x.jenis)}</td><td>${fmt(x.qty_diminta)}</td><td>${fmt(x.approved_qty)}</td><td><b>${fmt(x.qty_diberikan)}</b></td><td style="text-align:left;font-size:9px">${esc(ket)}</td><td class="isi"></td><td class="isi"></td><td class="isi" style="width:22%"></td></tr>`;
+            return `<tr><td>${i + 1}</td><td style="text-align:left">${esc(x.jenis)}</td><td>${fmt(x.qty_diminta)}</td><td>${fmt(x.approved_qty)}</td><td><b>${fmt(x.qty_diberikan)}</b></td><td style="white-space:nowrap">${tglPendek(kunciKeluar(x))}</td><td style="text-align:left;font-size:9px">${esc(ket)}</td><td class="isi"></td><td class="isi"></td><td class="isi" style="width:22%"></td></tr>`;
         }).join('');
         const kecil = g.length > 7 ? ' style="font-size:9px"' : '';
         const hal = (label, warna) => `<div class="hal"><div class="fit"><div class="hd"><div><b class="firma">THE ROLLING PAPER COMPANY</b><br><span class="jdl">BUKTI SERAH TERIMA BARANG KE PRODUKSI</span></div><div class="lbl" style="color:${warna};border-color:${warna};">${label}</div></div>
             <div class="nomor">No. ${no} &nbsp;|&nbsp; ${esc(waktuTxt)}</div>
             <div class="info"><b>PI:</b> ${esc(r.no_pi)} &nbsp;&nbsp; <b>Brand:</b> ${esc(brands)}</div>${ket ? '<div class="info"><b>Keterangan:</b> ' + esc(ket) + '</div>' : ''}
-            <table class="items"${kecil}><thead><tr><th>No</th><th>Barang / Jenis</th><th>Diminta</th><th>Disetujui</th><th>DISERAHKAN</th><th>Keterangan</th><th>Diterima</th><th>NG/Kurang</th><th>Catatan Produksi</th></tr></thead><tbody>${baris}</tbody>
-            <tfoot><tr><td colspan="4" style="text-align:right"><b>Total diserahkan</b></td><td><b>${fmt(total)}</b></td><td colspan="4"></td></tr></tfoot></table>
+            <table class="items"${kecil}><thead><tr><th>No</th><th>Barang / Jenis</th><th>Diminta</th><th>Disetujui</th><th>DISERAHKAN</th><th>Tgl Keluar</th><th>Keterangan</th><th>Diterima</th><th>NG/Kurang</th><th>Catatan Produksi</th></tr></thead><tbody>${baris}</tbody>
+            <tfoot><tr><td colspan="4" style="text-align:right"><b>Total diserahkan</b></td><td><b>${fmt(total)}</b></td><td colspan="5"></td></tr></tfoot></table>
+            ${perTgl.length > 1 ? '<div class="kond" style="margin-top:3px"><b>Rincian per tanggal keluar:</b> ' + perTgl.map(t => tglPendek(t.k) + ' = ' + fmt(t.q) + ' (' + t.n + ' item)').join(' &nbsp;|&nbsp; ') + '</div>' : ''}
             <div class="kond">Hitung &amp; cek kondisi saat serah terima, isi kolom <b>Diterima</b> dan <b>NG/Kurang</b>. Jika ada NG atau kekurangan, ajukan di aplikasi menu <b>Return Produksi</b> dengan menyebut <b>${no}</b>.</div>
             <div class="kond" style="min-height:26px"><b>Catatan / kejanggalan dari Leader Produksi:</b> ${catLeaderOf(g) ? esc(catLeaderOf(g)) : '<br><br>'}</div>
             <div class="ttd"><div class="tb"><div>Diserahkan (Gudang)</div><div style="height:42px"></div><div class="tl"></div><b>${esc(namaPendek(r.processed_by))}</b></div>
