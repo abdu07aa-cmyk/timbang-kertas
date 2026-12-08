@@ -863,8 +863,10 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         const kk = 'bst_ket_' + no; let ket = ''; try { ket = localStorage.getItem(kk) || ''; } catch (e) { }
         const jawab = prompt('Keterangan yang mau dicetak di nota (boleh dikosongkan):', ket); if (jawab === null) return;
         ket = jawab.trim(); try { localStorage.setItem(kk, ket); } catch (e) { }
-        const kodeBrand = (/\.([A-Za-z0-9&+ -]+?)\s*(?:\(|$)/.exec(String(r.no_pi || '')) || [])[1];
-        const brands = (kodeBrand && kodeBrand.trim()) || [...new Set(g.map(x => x.brand).filter(Boolean))].join(', ');
+        /* brand = nama di dalam kurung pada No. PI (tanpa "PO#..."), mis. "335.11.26.ZPD (HIGH PROFILE)" -> HIGH PROFILE; cadangan: brand item yang paling sering muncul */
+        const dalamKurung = ((/\(([^)]+)\)/.exec(String(r.no_pi || '')) || [])[1] || '').replace(/\s*PO\s*#.*$/i, '').trim();
+        const cnt = {}; g.forEach(x => { const b = String(x.brand || '').trim(); if (b) cnt[b] = (cnt[b] || 0) + 1; });
+        const brands = dalamKurung || Object.keys(cnt).sort((p, q) => cnt[q] - cnt[p])[0] || '';
         const diterimaOleh = (g.find(x => x.diterima_oleh) || {}).diterima_oleh, diterimaAt = (g.find(x => x.diterima_at) || {}).diterima_at;
         const semuaTerima = g.every(x => x.diterima_at);
         const total = g.reduce((a, x) => a + (x.qty_diberikan || 0), 0);
