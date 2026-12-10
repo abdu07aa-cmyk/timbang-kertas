@@ -868,6 +868,13 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         const cnt = {}; g.forEach(x => { const b = String(x.brand || '').trim(); if (b) cnt[b] = (cnt[b] || 0) + 1; });
         const brands = dalamKurung || Object.keys(cnt).sort((p, q) => cnt[q] - cnt[p])[0] || '';
         const diterimaOleh = (g.find(x => x.diterima_oleh) || {}).diterima_oleh, diterimaAt = (g.find(x => x.diterima_at) || {}).diterima_at;
+        /* nama penerima: kalau sama dengan penyerah (mis. permintaan dibuat/diterima dari akun Admin), tanyakan nama Leader Produksi yang sebenarnya */
+        let namaTerima = namaPendek(diterimaOleh || r.requested_by);
+        if (namaTerima === namaPendek(r.processed_by)) {
+            let simpan = ''; try { simpan = localStorage.getItem('gp_leader_prod') || ''; } catch (e) { }
+            const jwb = prompt(`Penerima tercatat "${namaTerima}" (sama dengan penyerah).\nKetik nama Leader Produksi yang menerima barang (mis. wismo).\nKosongkan = tetap "${namaTerima}".`, simpan);
+            if (jwb && jwb.trim()) { namaTerima = jwb.trim(); try { localStorage.setItem('gp_leader_prod', namaTerima); } catch (e) { } }
+        }
         const semuaTerima = g.every(x => x.diterima_at);
         const total = g.reduce((a, x) => a + (x.qty_diberikan || 0), 0);
         const baris = g.map((x, i) => {
@@ -886,7 +893,7 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
             ${perTgl.length > 1 ? '<div class="kond" style="margin-top:3px"><b>Rincian per tanggal keluar:</b> ' + perTgl.map(t => tglPendek(t.k) + ' = ' + fmt(t.q) + ' (' + t.n + ' item)').join(' &nbsp;|&nbsp; ') + '</div>' : ''}
             <div class="kond">Hitung &amp; cek kondisi saat serah terima, isi kolom <b>Diterima</b> dan <b>NG/Kurang</b>. Jika ada NG atau kekurangan, ajukan di aplikasi menu <b>Return Produksi</b> dengan menyebut <b>${no}</b>.</div>
             <div class="ttd"><div class="tb"><div>Diserahkan (Gudang)</div><div class="sp"></div><div class="tl"></div><b>${esc(namaPendek(r.processed_by))}</b></div>
-            <div class="tb"><div>Diterima (Leader Produksi)</div><div class="sp"></div><div class="tl"></div><b>${esc(namaPendek(diterimaOleh || r.requested_by))}</b>${semuaTerima && diterimaAt ? `<div style="font-size:9px">Konfirmasi di aplikasi ${esc(fmtWaktu(diterimaAt))}</div>` : ''}</div></div>
+            <div class="tb"><div>Diterima (Leader Produksi)</div><div class="sp"></div><div class="tl"></div><b>${esc(namaTerima)}</b>${semuaTerima && diterimaAt ? `<div style="font-size:9px">Konfirmasi di aplikasi ${esc(fmtWaktu(diterimaAt))}</div>` : ''}</div></div>
             <div class="ft">Dicetak ${new Date().toLocaleString('id-ID')}</div></div></div>`;
         const css = `@page{size:A4 portrait;margin:0}*{margin:0;padding:0;box-sizing:border-box}body{font-family:Arial,sans-serif;font-size:11px;color:#000}
             html,body{width:210mm;height:295mm;overflow:hidden;-webkit-print-color-adjust:exact;print-color-adjust:exact}.lembar{width:210mm;height:294mm;display:block;overflow:hidden}.hal{display:block;width:210mm;height:147mm;padding:8mm 12mm 4mm;overflow:hidden;position:relative}.hal+.hal{border-top:1.5px dashed #888}.fit{width:100%}
