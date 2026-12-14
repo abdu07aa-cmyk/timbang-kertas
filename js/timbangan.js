@@ -283,7 +283,7 @@
             return;
         }
         $('gpHost').innerHTML = '';
-        const loaders = { page1: loadPermintaanOptions, page2: loadAllData, page3: () => { loadMasterData(); loadPermintaan(); }, page4: loadPermintaan, page9: async () => { await loadPermintaan(); fillLcPm(); }, page5: () => { loadStok(); loadMasterData(); }, page6: () => { renderMaster(); loadMasterData(); }, page7: loadLog, page8: loadSerahTerima };
+        const loaders = { page1: loadPermintaanOptions, page2: loadAllData, page3: () => { loadMasterData(); loadPermintaan(); }, page4: loadPermintaan, page9: async () => { await loadPermintaan(); fillLcPm(); }, page5: () => { loadStok(); loadMasterData(); }, page6: () => { renderMaster(); loadMasterData(); }, page7: loadLog, page8: async () => { if (!pmData.length) { try { await loadPermintaan(); } catch (e) { } } loadSerahTerima(); } };
         if (loaders[pid]) loaders[pid]();
     }
 
@@ -1469,7 +1469,7 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
         const cetakTag = ci ? `<div class="meta good">🖨️ Sudah dicetak${ci.n > 1 ? ' ' + ci.n + '×' : ''} · terakhir ${fmtWaktu(ci.at)}${ci.oleh ? ' oleh ' + esc(ci.oleh) : ''}${ci.lokal ? ' <span class="warn">(tercatat di browser ini saja)</span>' : ''}</div>` : `<div class="meta warn">🖨️ <b>Belum dicetak</b></div>`;
         return `<div class="pcard" style="border-left-color:${warna}">
             <div class="top"><span class="pi">${esc(s.no_dokumen)}</span><span class="badge" style="background:${warna}">${esc(s.status)}</span></div>
-            <div class="spec">PI <b>${esc(s.no_pi)}</b> · ${esc(s.brand)}<br>🧻 ${esc(s.jenis_kertas)} · 💧 ${esc(s.watermark)} · 📏 ${esc(s.size_kertas)} · ${s.gsm}gsm · ${s.leaves}lv</div>
+            <div class="spec">PI <b>${esc(s.no_pi)}</b> · ${esc(brandNota(s))}<br>🧻 ${esc(s.jenis_kertas)} · 💧 ${esc(s.watermark)} · 📏 ${esc(s.size_kertas)} · ${s.gsm}gsm · ${s.leaves}lv</div>
             <div class="nums"><span>Diminta: <b>${s.qty_minta}</b></span><span>Estimasi Leader: <b>${s.estimasi_box} box / ${s.estimasi_bundles}</b></span><span>Ditimbang: <b>${s.jumlah_box} box / ${s.total_bundles}</b></span><span>${Number(s.total_berat).toFixed(2)} kg</span></div>
             <div class="nums"><span class="${sel === 0 ? 'good' : sel > 0 ? 'bad' : 'warn'}">Vs permintaan: ${sel === 0 ? 'sesuai' : sel > 0 ? 'LEBIH ' + sel : 'kurang ' + (-sel)}</span><span>Vs estimasi: ${selEst > 0 ? '+' : ''}${selEst}</span></div>
             <div class="meta">Admin: ${apv(s.admin_setuju_oleh, s.admin_setuju_at)}<br>Leader: ${apv(s.leader_setuju_oleh, s.leader_setuju_at)}</div>
@@ -1526,7 +1526,7 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
         const us = userList.filter(u => butuh.includes(u.role));
         $('apvUser').innerHTML = us.map(u => `<option value="${esc(u.nama)}">${esc(u.nama)} (${u.role === 'admin' ? 'Admin Timbang' : 'Leader Mesin'})</option>`).join('');
         const me = us.find(u => u.nama === user.nama); if (me) $('apvUser').value = me.nama;
-        $('apvInfo').innerHTML = `<b>${esc(s.no_dokumen)}</b> · PI ${esc(s.no_pi)} · ${esc(s.brand)}<br>${esc(s.jenis_kertas)} · ${esc(s.watermark)} · ${esc(s.size_kertas)}<br>Hasil timbang: <b>${s.jumlah_box} box / ${s.total_bundles} bundle</b> (diminta ${s.qty_minta}).<br>Pastikan angka ini sudah disepakati kedua pihak, lalu masukkan PIN penyetuju.`;
+        $('apvInfo').innerHTML = `<b>${esc(s.no_dokumen)}</b> · PI ${esc(s.no_pi)} · ${esc(brandNota(s))}<br>${esc(s.jenis_kertas)} · ${esc(s.watermark)} · ${esc(s.size_kertas)}<br>Hasil timbang: <b>${s.jumlah_box} box / ${s.total_bundles} bundle</b> (diminta ${s.qty_minta}).<br>Pastikan angka ini sudah disepakati kedua pihak, lalu masukkan PIN penyetuju.`;
         $('apvPin').value = '';
         $('apvModal').style.display = 'flex';
     }
@@ -1604,7 +1604,7 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
             .ttd-line{margin-top:2px;border-top:1px solid #000;} .ft{margin-top:3px;text-align:center;font-size:8px;color:#555;}`;
         const FIT = `<script>(function(){var hs=document.querySelectorAll('.hal');hs.forEach(function(el){var inner=el.scrollHeight,box=el.clientHeight;if(inner>box+1){var z=box/inner;el.style.zoom=z;}});})();<\/script>`;
         bukaCetak(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${esc(list.map(x => x.no_dokumen).join('_'))}</title><style>${CSS}</style></head><body><div class="lembar">${hal('ASLI - untuk Admin', '#1e3a8a')}${hal('COPY - untuk Leader', '#b45309')}</div>${FIT}</body></html>`);
-        list.forEach(x => { catatLog('CETAK_NOTA', x.no_dokumen + ' (gabungan)'); tandaiCetak(x); });
+        setTimeout(() => { if (confirm('Apakah nota gabungan ' + list.map(x => x.no_dokumen).join(', ') + ' SUDAH benar-benar tercetak?\n\nOK = catat sebagai sudah dicetak.\nBatal = JANGAN dicatat (belum jadi dicetak).')) list.forEach(x => { catatLog('CETAK_NOTA', x.no_dokumen + ' (gabungan)'); tandaiCetak(x); }); }, 700);
     }
     function cetakNotaSatu(s) {
         const rinci = Array.isArray(s.rincian) ? s.rincian : [];
@@ -1621,7 +1621,7 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
             <div class="hd"><div><b class="firma">THE ROLLING PAPER COMPANY</b><br><span class="jdl">NOTA SERAH TERIMA KERTAS</span></div><div class="lbl" style="color:${warna};border-color:${warna};">${label}</div></div>
             <div class="nomor">No. ${esc(s.no_dokumen)} &nbsp;|&nbsp; ${stat} &nbsp;|&nbsp; ${esc(fmtWaktu(s.created_at))}</div>
             <div class="info">
-                <div><b>PI / Brand:</b> ${esc(s.no_pi)} / ${esc(s.brand)}</div>
+                <div><b>PI / Brand:</b> ${esc(s.no_pi)} / ${esc(brandNota(s))}</div>
                 <div><b>Kertas:</b> ${esc(s.jenis_kertas)} · ${esc(s.watermark)} · ${esc(s.size_kertas)} · ${s.gsm}gsm · ${s.leaves}lv</div>
                 <div><b>Diminta:</b> ${f0(s.qty_minta)} bundle &nbsp; <b>Estimasi Leader:</b> ${f0(s.estimasi_box)} box / ${f0(s.estimasi_bundles)}</div>
                 <div class="hasil"><b>HASIL TIMBANG:</b> ${f0(s.jumlah_box)} box / <b>${f0(s.total_bundles)} bundle</b> (${f2(s.total_berat)} kg) — ${selTxt}</div>
@@ -1648,8 +1648,7 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
             .ttd-line{margin-top:2px;border-top:1px solid #000;} .ft{margin-top:3px;text-align:center;font-size:8px;color:#555;}`;
         const FIT = `<script>(function(){var hs=document.querySelectorAll('.hal');hs.forEach(function(el){var inner=el.scrollHeight,box=el.clientHeight;if(inner>box+1){var z=box/inner;el.style.zoom=z;}});})();<\/script>`;
         bukaCetak(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${esc(s.no_dokumen)}</title><style>${NOTA_CSS}</style></head><body><div class="lembar">${hal('ASLI - untuk Admin', '#1e3a8a')}${hal('COPY - untuk Leader', '#b45309')}</div>${FIT}</body></html>`);
-        catatLog('CETAK_NOTA', s.no_dokumen);
-        tandaiCetak(s);
+        setTimeout(() => { if (confirm('Apakah nota ' + s.no_dokumen + ' SUDAH benar-benar tercetak?\n\nOK = catat sebagai sudah dicetak.\nBatal = JANGAN dicatat (belum jadi dicetak).')) { catatLog('CETAK_NOTA', s.no_dokumen); tandaiCetak(s); } }, 700);
     }
 
     // ========== STOK (Leader) ==========
