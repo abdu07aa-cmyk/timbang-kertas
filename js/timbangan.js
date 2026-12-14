@@ -978,7 +978,7 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
         catatLog('TAMBAH_JENIS', nm); await loadMasterData(); await loadGpPi(true); fillPmPiG();
     };
     function gsmDari(d) { if (Number(d.gsm) > 0) return Number(d.gsm); const m = (U(d.jenis) + ' ' + U(d.paper)).match(/(\d{1,3})\s*GSM/); return m ? Number(m[1]) : 0; }
-    window.GP.kertasNama = kertasNama; window.GP.gsmDari = gsmDari;
+    window.GP.kertasNama = kertasNama; window.GP.gsmDari = gsmDari; window.GP.leavesDari = leavesDari;
     const gKertas = d => kertasNama(d.paper, d.jenis);
     /* Timbangan menyimpan kuota per spesifikasi kertas (tanpa brand). Item PI dengan spesifikasi sama (mis. ROLL ONE & ROLL RO, Paper Velin 13GSM) digabung jadi SATU kuota = jumlah semua brand. */
     const kunciSpek = d => [d.pi_id, U(gKertas(d)), U(d.watermark || 'No WM'), d.size, Number(d.gsm), Number(d.leaves)].join('|');
