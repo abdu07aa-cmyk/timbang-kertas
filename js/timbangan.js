@@ -1463,6 +1463,7 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
             acts += `<button class="mini" style="background:#166534" data-act="apv" data-id="${s.id}">✍️ Setujui (PIN)</button>`;
             if (user.role === 'admin') acts += `<button class="mini" style="background:#ef4444" data-act="batalnota" data-id="${s.id}">✖ Batalkan nota</button>`;
         }
+        if (s.status === 'Disepakati' && user.role === 'admin') acts += `<button class="mini" style="background:#b91c1c" data-act="batalnota2" data-id="${s.id}">✖ Batalkan nota (sudah disepakati)</button>`;
         const ci = cetakInfo(s);
         acts += `<button class="mini" style="background:${ci ? '#64748b' : '#8b5cf6'}" data-act="cetak" data-id="${s.id}">🖨️ ${ci ? 'Cetak ulang' : 'Cetak 2 rangkap'}</button>`;
         const cetakTag = ci ? `<div class="meta good">🖨️ Sudah dicetak${ci.n > 1 ? ' ' + ci.n + '×' : ''} · terakhir ${fmtWaktu(ci.at)}${ci.oleh ? ' oleh ' + esc(ci.oleh) : ''}${ci.lokal ? ' <span class="warn">(tercatat di browser ini saja)</span>' : ''}</div>` : `<div class="meta warn">🖨️ <b>Belum dicetak</b></div>`;
@@ -1504,6 +1505,12 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
         const s = stRows.find(x => x.id === parseInt(b.dataset.id)); if (!s) return;
         if (b.dataset.act === 'apv') bukaApv(s);
         else if (b.dataset.act === 'cetak') cetakNota(s);
+        else if (b.dataset.act === 'batalnota2') {
+            if (!requireRole('admin')) return;
+            const d = await dialog({ title: '⚠️ Batalkan nota yang SUDAH DISEPAKATI', info: `<b>${esc(s.no_dokumen)}</b> · PI ${esc(s.no_pi)}<br>Nota ini sudah disetujui kedua pihak. Setelah dibatalkan, data timbang terbuka lagi untuk diperbaiki, lalu nota baru harus dibuat & disetujui ulang. Kalau kertas sudah diserahkan, beri tahu Leader.`, note: { label: 'Alasan pembatalan (wajib)', required: true }, ok: 'Ya, batalkan nota' });
+            if (!d) return;
+            if (await rpc('batal_serah_terima_disepakati', { p_id: s.id, p_oleh: user.nama, p_alasan: d.note })) loadSerahTerima();
+        }
         else if (b.dataset.act === 'batalnota') {
             if (!requireRole('admin')) return;
             const d = await dialog({ title: '✖ Batalkan nota', info: `<b>${esc(s.no_dokumen)}</b> · PI ${esc(s.no_pi)}<br>Data timbang akan terbuka kembali untuk diperbaiki.`, note: { label: 'Alasan pembatalan', required: true }, ok: 'Batalkan nota' });
