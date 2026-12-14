@@ -833,31 +833,38 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         const cs=w.getComputedStyle(hs[0]); const avail=hs[0].clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-3;
         let sc=1; fs.forEach(f=>{ if(f.offsetHeight>avail) sc=Math.min(sc,avail/f.offsetHeight); });
         if(sc<1) fs.forEach(f=>{ f.style.transformOrigin='top left'; f.style.transform='scale('+sc+')'; f.style.width=(100/sc)+'%'; }); }catch(e){} }
+    /* kotak pilihan: centang item yang mau digabung dalam satu nota */
+    function pilihGabung(r, g, kand) {
+        return new Promise(res => {
+            const ov = document.createElement('div');
+            ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:12px;';
+            const tg = x => fmtWaktu(x.processed_at).split(',')[0];
+            const brs = x => { const ci = sudahCetak(x); return `<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border:1px solid #e2e8f0;border-radius:8px;margin:0 0 5px;font-weight:normal;"><input type="checkbox" data-id="${x.id}" data-pi="${esc(x.no_pi)}" style="margin-top:3px;width:auto;"><span style="font-size:13px"><b>${esc(x.jenis || '-')}</b> · ${fmt(x.qty_diberikan)}<br><small style="color:#475569">serah ${tg(x)}${ci ? ' · <span style="color:#b45309">sudah dicetak</span>' : ' · belum dicetak'}</small></span></label>`; };
+            const pis = [...new Set(kand.map(x => x.no_pi))];
+            const kini = `<div style="padding:8px;background:#eff6ff;border-radius:8px;margin-bottom:8px;font-size:13px">✔ <b>Sudah termasuk (${g.length} item)</b>: PI ${esc(r.no_pi)} · ${esc(g.map(x => x.jenis).filter(Boolean).slice(0, 4).join(', '))}${g.length > 4 ? ' …' : ''}</div>`;
+            const daftar = pis.map(p => `<div style="margin-bottom:8px"><label style="display:flex;gap:8px;align-items:center;font-weight:bold;background:#f1f5f9;padding:6px 8px;border-radius:8px;margin:0 0 5px;"><input type="checkbox" class="cgPi" data-pi="${esc(p)}" style="width:auto;"> PI ${esc(p)} <small style="font-weight:normal;color:#64748b">(pilih semua)</small></label>${kand.filter(x => x.no_pi === p).map(brs).join('')}</div>`).join('');
+            ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:480px;width:100%;max-height:92vh;overflow:auto;padding:16px;"><h3 style="margin:0 0 6px">🖨️ Gabungkan ke satu nota</h3><div style="font-size:13px;color:#334155;margin-bottom:8px">Centang item yang mau <b>digabung</b> dalam 1 nota supaya hemat kertas. Boleh beda PI. Tidak dicentang = tidak ikut.</div>${kini}<div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap"><button type="button" id="cgBelum" style="width:auto;padding:5px 10px;font-size:12px;background:#e0f2fe;color:#075985;border:0;border-radius:6px">Centang semua yang belum dicetak</button><button type="button" id="cgNol" style="width:auto;padding:5px 10px;font-size:12px;background:#e2e8f0;border:0;border-radius:6px">Kosongkan</button></div>${daftar}<div style="display:flex;gap:8px;margin-top:10px;position:sticky;bottom:0;background:#fff;padding-top:6px"><button type="button" id="cgOk" style="flex:2;background:#166534;color:#fff;border:0;border-radius:8px;padding:10px;font-weight:bold">🖨️ Lanjut cetak</button><button type="button" id="cgBatal" style="flex:1;background:#e2e8f0;border:0;border-radius:8px;padding:10px">Batal</button></div></div>`;
+            document.body.appendChild(ov);
+            const items = () => [...ov.querySelectorAll('input[data-id]')];
+            const tutup = v => { ov.remove(); res(v); };
+            ov.querySelectorAll('.cgPi').forEach(c => c.onchange = () => items().filter(i => i.dataset.pi === c.dataset.pi).forEach(i => i.checked = c.checked));
+            ov.querySelector('#cgBelum').onclick = () => items().forEach(i => { const x = kand.find(k => k.id === Number(i.dataset.id)); i.checked = !sudahCetak(x); });
+            ov.querySelector('#cgNol').onclick = () => { items().forEach(i => i.checked = false); ov.querySelectorAll('.cgPi').forEach(c => c.checked = false); };
+            ov.querySelector('#cgBatal').onclick = () => tutup(null);
+            ov.querySelector('#cgOk').onclick = () => { const ids = new Set(items().filter(i => i.checked).map(i => Number(i.dataset.id))); tutup(kand.filter(x => ids.has(x.id))); };
+        });
+    }
     async function cetakBukti(id) {
         const r = allRequests.find(x => x.id === id); if (!r) return;
         let g = grupBukti(r);
-        {   // item lain dari PI & peminta yang sama, hari lain, yang BELUM pernah dicetak -> tawarkan dicetak gabungan
-            const idG = new Set(g.map(x => x.id));
-            const lain = allRequests.filter(x => x.status === 'SELESAI' && x.no_pi === r.no_pi && x.requested_by === r.requested_by && x.processed_at && !idG.has(x.id) && !sudahCetak(x)).sort((a, b) => a.id - b.id);
-            if (lain.length) {
-                const perHari = {}; lain.forEach(x => { const k = fmtWaktu(x.processed_at).split(',')[0]; perHari[k] = (perHari[k] || 0) + 1; });
-                if (confirm(`PI ${r.no_pi} masih punya ${lain.length} item lain yang BELUM dicetak (tanggal berbeda):\n` + Object.keys(perHari).map(k => `• ${k}: ${perHari[k]} item`).join('\n') + `\n\nOK = cetak GABUNGAN (${g.length + lain.length} item) dalam satu nota.\nBatal = cetak hanya ${g.length} item tanggal ini.\n(Item yang sudah pernah dicetak tidak ikut.)`)) g = g.concat(lain).sort((a, b) => a.id - b.id);
-            }
-        }
-        {   // item lain di hari yang sama yang SUDAH dicetak (nota terpisah) -> tawarkan digabung jadi satu nota (cetak ulang)
-            const idG2 = new Set(g.map(x => x.id)), kHari = hariKey(r.processed_at);
-            const sama = allRequests.filter(x => x.status === 'SELESAI' && x.no_pi === r.no_pi && x.requested_by === r.requested_by && x.processed_at && hariKey(x.processed_at) === kHari && !idG2.has(x.id)).sort((a, b) => a.id - b.id);
-            if (sama.length) {
-                const daftar = sama.map(x => '• ' + (x.jenis || '-') + ' (' + fmt(x.qty_diberikan) + ')').join('\n');
-                if (confirm(`PI ${r.no_pi} hari ini punya ${sama.length} item lain yang sudah dicetak di nota terpisah:\n${daftar}\n\nOK = GABUNGKAN semua jadi 1 nota (${g.length + sama.length} item).\nBatal = cetak ${g.length} item ini saja.`)) g = g.concat(sama).sort((a, b) => a.id - b.id);
-            }
-        }
-        {   // PI LAIN (peminta & hari yang sama, belum dicetak) -> tawarkan digabung dalam satu nota supaya hemat kertas
-            const idG3 = new Set(g.map(x => x.id)), kHari3 = hariKey(r.processed_at);
-            const piLain = allRequests.filter(x => x.status === 'SELESAI' && x.no_pi !== r.no_pi && x.requested_by === r.requested_by && x.processed_at && hariKey(x.processed_at) === kHari3 && !idG3.has(x.id) && !sudahCetak(x)).sort((a, b) => a.id - b.id);
-            if (piLain.length) {
-                const perPi = {}; piLain.forEach(x => { perPi[x.no_pi] = (perPi[x.no_pi] || 0) + 1; });
-                if (confirm(`Hari ini ada ${Object.keys(perPi).length} PI lain dari peminta yang sama yang BELUM dicetak:\n` + Object.keys(perPi).map(k => `• ${k}: ${perPi[k]} item`).join('\n') + `\n\nOK = GABUNGKAN semua PI dalam 1 nota (${g.length + piLain.length} item, hemat kertas).\nBatal = cetak PI ${r.no_pi} saja (${g.length} item).`)) g = g.concat(piLain);
+        {   // pilih sendiri item mana saja yang mau digabung dalam satu nota (beda PI / beda hari / yang sudah dicetak pun boleh)
+            const idG = new Set(g.map(x => x.id)), kHari0 = hariKey(r.processed_at);
+            const kand = allRequests.filter(x => x.status === 'SELESAI' && x.requested_by === r.requested_by && x.processed_at && !idG.has(x.id)
+                && ((x.no_pi === r.no_pi) || hariKey(x.processed_at) === kHari0)).sort((a, b) => String(a.no_pi).localeCompare(String(b.no_pi)) || a.id - b.id);
+            if (kand.length) {
+                const dipilih = await pilihGabung(r, g, kand);
+                if (!dipilih) return;
+                g = g.concat(dipilih);
             }
         }
         g = g.sort((a, b) => (a.no_pi === b.no_pi ? 0 : (a.no_pi === r.no_pi ? -1 : (b.no_pi === r.no_pi ? 1 : String(a.no_pi).localeCompare(String(b.no_pi))))) || a.id - b.id);
