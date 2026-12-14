@@ -1547,10 +1547,27 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
     };
     /* ===== CETAK GABUNGAN: nota dengan No. PI sama (beda brand/jenis) dicetak dalam SATU lembar ===== */
     const brandNota = s => { const pm = pmData.find(r => r.id === s.permintaan_id); return (pm && tagBrand(pm)) || s.brand; };
-    function cetakNota(s) {
+    async function cetakNota(s) {
         const f0 = n => Number(n || 0).toLocaleString('id-ID');
-        const lain = stRows.filter(x => x.id !== s.id && x.no_pi === s.no_pi && x.status !== 'Dibatalkan' && !cetakInfo(x)).sort((a, b) => a.id - b.id);
-        if (lain.length && confirm(`PI ${s.no_pi} masih punya ${lain.length} nota lain yang BELUM dicetak:\n` + [s, ...lain].map(x => `• ${brandNota(x)} · ${x.jenis_kertas} (${f0(x.total_bundles)} bundle)`).join('\n') + `\n\nOK = cetak GABUNGAN (${lain.length + 1} nota) dalam satu lembar.\nBatal = cetak nota ini saja.`)) return cetakGabung([s, ...lain].sort((a, b) => a.id - b.id));
+        /* ambil SEMUA nota No. PI yang sama dari database (tidak tergantung filter layar), termasuk yang sudah pernah dicetak */
+        let semua = stRows.filter(x => x.no_pi === s.no_pi && x.status !== 'Dibatalkan');
+        try { const r = await supabase.from('serah_terima').select('*').eq('no_pi', s.no_pi).neq('status', 'Dibatalkan').order('id'); if (!r.error && r.data) semua = r.data; } catch (e) { }
+        if (!semua.some(x => x.id === s.id)) semua.push(s);
+        const lain = semua.filter(x => x.id !== s.id).sort((a, b) => a.id - b.id);
+        if (!lain.length) return cetakNotaSatu(s);
+        const pilih = await new Promise(res => {
+            const ov = document.createElement('div');
+            ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:14px;';
+            const baris = [s, ...lain].sort((a, b) => a.id - b.id).map(x => { const ci = cetakInfo(x), self = x.id === s.id; return `<label style="display:flex;gap:8px;align-items:flex-start;padding:8px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:6px;background:${self ? '#eff6ff' : '#fff'};"><input type="checkbox" data-id="${x.id}" ${self || !ci ? 'checked' : ''} ${self ? 'disabled' : ''} style="margin-top:3px;width:auto;"><span><b>${esc(brandNota(x))}</b> · ${esc(x.jenis_kertas)} · ${f0(x.total_bundles)} bundle<br><small style="color:#475569">${esc(x.no_dokumen)} · ${esc(x.status)}${self ? ' · nota yang Anda pilih' : ''}${ci ? ' · <span style="color:#b45309">sudah dicetak ' + ci.n + '×</span>' : ' · belum dicetak'}</small></span></label>`; }).join('');
+            ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:460px;width:100%;max-height:90vh;overflow:auto;padding:16px;"><h3 style="margin:0 0 6px">🖨️ Cetak nota PI ${esc(s.no_pi)}</h3><div style="font-size:13px;color:#334155;margin-bottom:10px">PI ini punya ${lain.length + 1} nota (beda brand/jenis). Centang yang ingin digabung dalam <b>satu lembar</b>. Yang sudah pernah dicetak tidak dicentang otomatis, centang bila ingin ikut dicetak ulang.</div>${baris}<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" id="cgOk" style="flex:1;background:#166534;color:#fff;border:0;border-radius:8px;padding:10px;font-weight:bold">🖨️ Cetak gabungan</button><button type="button" id="cgSatu" style="flex:1;background:#64748b;color:#fff;border:0;border-radius:8px;padding:10px;font-weight:bold">Nota ini saja</button><button type="button" id="cgBatal" style="background:#e2e8f0;border:0;border-radius:8px;padding:10px">Batal</button></div></div>`;
+            document.body.appendChild(ov);
+            const tutup = v => { ov.remove(); res(v); };
+            ov.querySelector('#cgBatal').onclick = () => tutup(null);
+            ov.querySelector('#cgSatu').onclick = () => tutup([s]);
+            ov.querySelector('#cgOk').onclick = () => { const ids = new Set([...ov.querySelectorAll('input[type=checkbox]')].filter(c => c.checked || c.disabled).map(c => Number(c.dataset.id))); tutup([s, ...lain].filter(x => ids.has(x.id)).sort((a, b) => a.id - b.id)); };
+        });
+        if (!pilih) return;
+        if (pilih.length > 1) return cetakGabung(pilih);
         cetakNotaSatu(s);
     }
     function cetakGabung(list) {
