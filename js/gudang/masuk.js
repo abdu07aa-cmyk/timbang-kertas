@@ -912,19 +912,40 @@ async function terimaTimbangan(i) {
   if (!h) { alert(`❌ No. PI ${n.no_pi} tidak ditemukan di Input PI. Buat/cek PI-nya dulu.`); return; }
   const { data: dets } = await sb.from('pi_detail').select('*').eq('pi_id', h.id).order('id');
   if (!dets || !dets.length) { alert('❌ PI ini belum punya item.'); return; }
-  const hasG = dets.some(d => d.gsm != null);
-  const cocok = dets.filter(d => (tbU(d.paper || d.jenis) === tbU(n.jenis_kertas) || tbU(GP.kertasNama ? GP.kertasNama(d.paper, d.jenis) : '') === tbU(n.jenis_kertas)) && tbU(GP.sizeNama ? GP.sizeNama(d.size) : d.size) === tbU(n.size_kertas) && (!hasG || (Number(d.gsm) === Number(n.gsm) && Number(d.leaves) === Number(n.leaves))));
-  tbCur = { n, h, dets, pre: cocok.length === 1 ? cocok[0].id : (dets.length === 1 ? dets[0].id : '') };
+  /* cocokkan otomatis dengan sistem skor: brand + jenis + size + gsm + leaves (tidak harus persis semuanya) */
+  const nz = x => tbU(x).replace(/\s+/g, '');
+  const gOf = d => { try { return GP.gsmDari ? Number(GP.gsmDari(d)) : Number(d.gsm); } catch (e) { return Number(d.gsm); } };
+  const lOf = d => { try { return GP.leavesDari ? Number(GP.leavesDari(d)) : Number(d.leaves); } catch (e) { return Number(d.leaves); } };
+  const skor = d => {
+    let sc = 0;
+    const jn = tbU(n.jenis_kertas), teks = tbU((d.paper || '') + ' ' + (d.jenis || ''));
+    if (tbU(d.paper || d.jenis) === jn || tbU(GP.kertasNama ? GP.kertasNama(d.paper, d.jenis) : '') === jn) sc += 4; else if (jn && teks.includes(jn)) sc += 3;
+    const sz = nz(GP.sizeNama ? GP.sizeNama(d.size) : d.size); if (sz && sz === nz(n.size_kertas)) sc += 4;
+    if (gOf(d) > 0 && gOf(d) === Number(n.gsm)) sc += 2;
+    if (lOf(d) > 0 && lOf(d) === Number(n.leaves)) sc += 2;
+    const bd = tbU(d.brand), bn = tbU(n.brand); if (bd && bn && (bd === bn || bd.includes(bn) || bn.includes(bd))) sc += 1;
+    return sc;
+  };
+  const sk = dets.map(d => ({ d, sc: skor(d) })).sort((x, y) => y.sc - x.sc || x.d.id - y.d.id);
+  const best = sk[0], tie = sk.length > 1 && sk[1].sc === best.sc;
+  const pre = dets.length === 1 ? dets[0].id : ((best.sc >= 8 && !tie) ? best.d.id : '');
+  const skMap = {}; sk.forEach(x => skMap[x.d.id] = x.sc);
+  const urut = sk.map(x => x.d);
+  tbCur = { n, h, dets, pre };
   const old = document.getElementById('tbModal'); if (old) old.remove();
   document.getElementById('gpHost').insertAdjacentHTML('beforeend', `<div id="tbModal" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:3000;display:flex;align-items:center;justify-content:center;padding:12px"><div style="background:#fff;border-radius:14px;padding:18px;max-width:460px;width:100%;max-height:92vh;overflow:auto" class="gm-masuk">
     <h3 style="margin:0 0 6px">📥 Terima dari Timbangan</h3>
     <div style="font-size:13px;color:#475569;margin-bottom:10px">Nota <b>${tbEsc(n.no_dokumen)}</b> · PI <b>${tbEsc(n.no_pi)}</b><br>${tbEsc(n.jenis_kertas)} · ${tbEsc(n.size_kertas)} · ${n.gsm}gsm · ${n.leaves}lv · ${tbN(n.total_bundles)} bundle</div>
-    <div id="tbItemWrap"><label>Item di Input PI</label><select id="tbItem">${!tbCur.pre ? '<option value="">-- pilih item --</option>' : ''}${dets.map(d => `<option value="${d.id}"${String(d.id) === String(tbCur.pre) ? ' selected' : ''}>${tbEsc(d.brand)} | ${tbEsc(d.jenis)} | ${tbEsc(d.paper || '')} | ${tbEsc(d.size || '')}</option>`).join('')}</select></div>
+    <div id="tbItemWrap"><label>Item di Input PI</label><select id="tbItem">${!tbCur.pre ? '<option value="">-- pilih item --</option>' : ''}${urut.map(d => `<option value="${d.id}"${String(d.id) === String(tbCur.pre) ? ' selected' : ''}>${skMap[d.id] >= 8 ? '★ ' : ''}${tbEsc(d.brand)} | ${tbEsc(d.jenis)} | ${tbEsc(d.paper || '')} | ${tbEsc(d.size || '')}</option>`).join('')}</select></div>
     <label>Jumlah bundle diterima</label><input type="number" id="tbBundle" value="${n.total_bundles}" min="1">
     <label>Tanggal terima</label><input type="date" id="tbTgl" value="${new Date().toISOString().split('T')[0]}">
     <div id="tbMsg" style="margin-top:8px;font-size:13px"></div>
     <div style="display:flex;gap:8px;margin-top:12px"><button class="btn-cancel" style="flex:1" onclick="GP.mods.masuk.tutupTerima()">Batal</button><button id="tbSave" style="flex:2" onclick="GP.mods.masuk.simpanTerima()">💾 Simpan ke Barang Masuk</button></div></div></div>`);
-  if (tbCur.pre) document.getElementById('tbItemWrap').style.display = 'none';
+  if (tbCur.pre) {
+    const dp = dets.find(x => x.id === tbCur.pre);
+    document.getElementById('tbItemWrap').style.display = 'none';
+    document.getElementById('tbItemWrap').insertAdjacentHTML('beforebegin', `<div id="tbAuto" style="font-size:13px;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:8px;margin-bottom:6px">✅ Item PI otomatis: <b>${tbEsc(dp.brand)}</b> | ${tbEsc(dp.jenis)} | ${tbEsc(dp.paper || '')} | ${tbEsc(dp.size || '')} <a href="#" onclick="document.getElementById('tbItemWrap').style.display='block';document.getElementById('tbAuto').style.display='none';return false" style="margin-left:6px">ubah</a></div>`);
+  }
 }
 function tutupTerima() { const m = document.getElementById('tbModal'); if (m) m.remove(); tbCur = null; }
 async function simpanTerima() {
