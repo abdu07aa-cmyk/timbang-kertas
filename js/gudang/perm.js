@@ -852,11 +852,22 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
                 if (confirm(`PI ${r.no_pi} hari ini punya ${sama.length} item lain yang sudah dicetak di nota terpisah:\n${daftar}\n\nOK = GABUNGKAN semua jadi 1 nota (${g.length + sama.length} item).\nBatal = cetak ${g.length} item ini saja.`)) g = g.concat(sama).sort((a, b) => a.id - b.id);
             }
         }
+        {   // PI LAIN (peminta & hari yang sama, belum dicetak) -> tawarkan digabung dalam satu nota supaya hemat kertas
+            const idG3 = new Set(g.map(x => x.id)), kHari3 = hariKey(r.processed_at);
+            const piLain = allRequests.filter(x => x.status === 'SELESAI' && x.no_pi !== r.no_pi && x.requested_by === r.requested_by && x.processed_at && hariKey(x.processed_at) === kHari3 && !idG3.has(x.id) && !sudahCetak(x)).sort((a, b) => a.id - b.id);
+            if (piLain.length) {
+                const perPi = {}; piLain.forEach(x => { perPi[x.no_pi] = (perPi[x.no_pi] || 0) + 1; });
+                if (confirm(`Hari ini ada ${Object.keys(perPi).length} PI lain dari peminta yang sama yang BELUM dicetak:\n` + Object.keys(perPi).map(k => `• ${k}: ${perPi[k]} item`).join('\n') + `\n\nOK = GABUNGKAN semua PI dalam 1 nota (${g.length + piLain.length} item, hemat kertas).\nBatal = cetak PI ${r.no_pi} saja (${g.length} item).`)) g = g.concat(piLain);
+            }
+        }
+        g = g.sort((a, b) => (a.no_pi === b.no_pi ? 0 : (a.no_pi === r.no_pi ? -1 : (b.no_pi === r.no_pi ? 1 : String(a.no_pi).localeCompare(String(b.no_pi))))) || a.id - b.id);
+        const piUnik = [...new Set(g.map(x => x.no_pi))], multiPI = piUnik.length > 1;
+        const brandDari = x => ((/\(([^)]+)\)/.exec(String(x.no_pi || '')) || [])[1] || '').replace(/\s*PO\s*#.*$/i, '').trim() || String(x.brand || '').trim();
         const no = 'BST-' + hariKey(g[0].processed_at) + '-' + String(g[0].id).padStart(4, '0');
         /* tanggal KELUAR tiap item = tanggal dibutuhkan (jika lebih awal dari tanggal input), selain itu tanggal serah */
         const kunciKeluar = x => { const p = hariKey(x.processed_at), b = String(x.tanggal_dibutuhkan || '').slice(0, 10).replace(/-/g, ''); return (/^\d{8}$/.test(b) && b < p) ? b : p; };
         const tglPendek = k => k.slice(6, 8) + '/' + k.slice(4, 6) + '/' + k.slice(2, 4);
-        g = g.slice().sort((a, b) => kunciKeluar(a).localeCompare(kunciKeluar(b)) || a.id - b.id);
+        g = g.slice().sort((a, b) => (multiPI ? String(a.no_pi).localeCompare(String(b.no_pi)) : 0) || kunciKeluar(a).localeCompare(kunciKeluar(b)) || a.id - b.id);
         const hariUnik = [...new Set(g.map(kunciKeluar))];
         const waktuTxt = hariUnik.length > 1 ? tglPendek(hariUnik[0]) + ' s/d ' + tglPendek(hariUnik[hariUnik.length - 1]) : tglPendek(hariUnik[0]);
         const perTgl = hariUnik.map(k => ({ k, n: g.filter(x => kunciKeluar(x) === k).length, q: g.filter(x => kunciKeluar(x) === k).reduce((a, x) => a + (x.qty_diberikan || 0), 0) }));
@@ -866,7 +877,7 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         /* brand = nama di dalam kurung pada No. PI (tanpa "PO#..."), mis. "335.11.26.ZPD (HIGH PROFILE)" -> HIGH PROFILE; cadangan: brand item yang paling sering muncul */
         const dalamKurung = ((/\(([^)]+)\)/.exec(String(r.no_pi || '')) || [])[1] || '').replace(/\s*PO\s*#.*$/i, '').trim();
         const cnt = {}; g.forEach(x => { const b = String(x.brand || '').trim(); if (b) cnt[b] = (cnt[b] || 0) + 1; });
-        const brands = dalamKurung || Object.keys(cnt).sort((p, q) => cnt[q] - cnt[p])[0] || '';
+        const brands = multiPI ? [...new Set(g.map(brandDari).filter(Boolean))].join(', ') : (dalamKurung || Object.keys(cnt).sort((p, q) => cnt[q] - cnt[p])[0] || '');
         const diterimaOleh = (g.find(x => x.diterima_oleh) || {}).diterima_oleh, diterimaAt = (g.find(x => x.diterima_at) || {}).diterima_at;
         /* nama penerima: kalau sama dengan penyerah (mis. permintaan dibuat/diterima dari akun Admin), tanyakan nama Leader Produksi yang sebenarnya */
         let namaTerima = namaPendek(diterimaOleh || r.requested_by);
@@ -881,15 +892,15 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
             const sp = sisaPartial(x), rt = retMap[x.id] || {};
             const ket = [x.qty_diberikan !== x.qty_diminta ? (sp > 0 ? 'PARTIAL, sisa ' + fmt(sp) + ' menyusul' : 'berbeda dari permintaan') : 'sesuai', rt.NG ? 'NG ' + fmt(rt.NG) : '', rt.KURANG ? 'kurang ' + fmt(rt.KURANG) : ''].filter(Boolean).join(' · ');
             const cat = (x.qty_diberikan !== x.qty_diminta || rt.NG || rt.KURANG) ? `<div style="font-size:8px;color:#b91c1c">${esc(ket)}</div>` : '';
-            return `<tr><td>${i + 1}</td><td style="text-align:left">${esc(x.jenis)}${cat}</td><td>${fmt(x.qty_diminta)}</td><td>${fmt(x.approved_qty)}</td><td><b>${fmt(x.qty_diberikan)}</b></td><td style="white-space:nowrap">${tglPendek(kunciKeluar(x))}</td><td class="isi"></td><td class="isi"></td><td class="isi" style="width:22%"></td></tr>`;
+            return `<tr><td>${i + 1}</td>${multiPI ? `<td style="text-align:left;font-size:8.5px;line-height:1.15"><b>${esc(String(x.no_pi).replace(/\s*\(.*$/, ''))}</b><br>${esc(brandDari(x))}</td>` : ''}<td style="text-align:left">${esc(x.jenis)}${cat}</td><td>${fmt(x.qty_diminta)}</td><td>${fmt(x.approved_qty)}</td><td><b>${fmt(x.qty_diberikan)}</b></td><td style="white-space:nowrap">${tglPendek(kunciKeluar(x))}</td><td class="isi"></td><td class="isi"></td><td class="isi" style="width:22%"></td></tr>`;
         }).join('');
-        const padat = g.length > 8;   // nota panjang: tata letak dipadatkan (huruf & jarak kecil) supaya 2 salinan tetap muat 1 lembar A4 tanpa diperkecil
+        const padat = g.length > 8 || (multiPI && g.length > 6);   // nota panjang: tata letak dipadatkan (huruf & jarak kecil) supaya 2 salinan tetap muat 1 lembar A4 tanpa diperkecil
         const kecil = '';
         const hal = (label, warna) => `<div class="hal"><div class="fit"><div class="hd"><div><b class="firma">THE ROLLING PAPER COMPANY</b><br><span class="jdl">BUKTI SERAH TERIMA BARANG KE PRODUKSI</span></div><div class="lbl" style="color:${warna};border-color:${warna};">${label}</div></div>
             <div class="nomor">No. ${no} &nbsp;|&nbsp; ${esc(waktuTxt)}</div>
-            <div class="info"><b>PI:</b> ${esc(r.no_pi)} &nbsp;&nbsp; <b>Brand:</b> ${esc(brands)}</div>${ket ? '<div class="info"><b>Keterangan:</b> ' + esc(ket) + '</div>' : ''}
-            <table class="items"${kecil}><thead><tr><th>No</th><th>Barang / Jenis</th><th>Diminta</th><th>Disetujui</th><th>DISERAHKAN</th><th>Tgl Keluar</th><th>Diterima</th><th>NG/Kurang</th><th>Catatan Produksi</th></tr></thead><tbody>${baris}</tbody>
-            <tfoot><tr><td colspan="4" style="text-align:right"><b>Total diserahkan</b></td><td><b>${fmt(total)}</b></td><td colspan="4"></td></tr></tfoot></table>
+            <div class="info"><b>PI:</b> ${multiPI ? piUnik.length + ' PI (lihat kolom PI / Brand)' : esc(r.no_pi)} &nbsp;&nbsp; <b>Brand:</b> ${esc(brands)}</div>${ket ? '<div class="info"><b>Keterangan:</b> ' + esc(ket) + '</div>' : ''}
+            <table class="items"${kecil}><thead><tr><th>No</th>${multiPI ? '<th>PI / Brand</th>' : ''}<th>Barang / Jenis</th><th>Diminta</th><th>Disetujui</th><th>DISERAHKAN</th><th>Tgl Keluar</th><th>Diterima</th><th>NG/Kurang</th><th>Catatan Produksi</th></tr></thead><tbody>${baris}</tbody>
+            <tfoot><tr><td colspan="${multiPI ? 5 : 4}" style="text-align:right"><b>Total diserahkan</b></td><td><b>${fmt(total)}</b></td><td colspan="4"></td></tr></tfoot></table>
             ${perTgl.length > 1 ? '<div class="kond" style="margin-top:3px"><b>Rincian per tanggal keluar:</b> ' + perTgl.map(t => tglPendek(t.k) + ' = ' + fmt(t.q) + ' (' + t.n + ' item)').join(' &nbsp;|&nbsp; ') + '</div>' : ''}
             <div class="kond">Hitung &amp; cek kondisi saat serah terima, isi kolom <b>Diterima</b> dan <b>NG/Kurang</b>. Jika ada NG atau kekurangan, ajukan di aplikasi menu <b>Return Produksi</b> dengan menyebut <b>${no}</b>.</div>
             <div class="ttd"><div class="tb"><div>Diserahkan (Gudang)</div><div class="sp"></div><div class="tl"></div><b>${esc(namaPendek(r.processed_by))}</b></div>
@@ -905,8 +916,11 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         const w = window.open('', '_blank'); if (!w) { alert('Pop-up diblokir browser. Izinkan pop-up lalu coba lagi.'); return; }
         w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${no}</title><style>${css}</style></head><body><div class="lembar${padat ? ' padat' : ''}">${hal('ASLI - arsip Gudang', '#1e3a8a')}${hal('SALINAN - Leader Produksi', '#166534')}</div></body></html>`);
         w.document.close(); setTimeout(() => { fitNota(w); w.print(); }, 300);
-        addLog('CETAK BUKTI PRODUKSI', `${no} (${g.length} item) oleh ${currentUserEmail}`);
-        if (isAdminUser) { await tandaiGrup(g, '🖨️ dicetak'); await loadDaftarPermintaan(); }
+        addLog('CETAK BUKTI PRODUKSI', `${no} (${g.length} item${multiPI ? ', ' + piUnik.length + ' PI' : ''}) oleh ${currentUserEmail}`);
+        if (isAdminUser) setTimeout(async () => {
+            if (!confirm('Apakah nota ' + no + ' (' + g.length + ' item) SUDAH benar-benar tercetak?\n\nOK = tandai sebagai sudah dicetak.\nBatal = JANGAN ditandai (tetap "belum dicetak").')) return;
+            await tandaiGrup(g, '🖨️ dicetak'); await loadDaftarPermintaan();
+        }, 1500);
     }
 
     function hapusEditing() { return hapusPermintaan(editingId); }
