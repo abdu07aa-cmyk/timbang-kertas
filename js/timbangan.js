@@ -1538,7 +1538,51 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
             if (s && confirm('Cetak nota 2 rangkap sekarang?')) cetakNota(s);
         } else alert('✅ Persetujuan tercatat. Menunggu pihak lainnya.');
     };
+    /* ===== CETAK GABUNGAN: nota dengan No. PI sama (beda brand/jenis) dicetak dalam SATU lembar ===== */
+    const brandNota = s => { const pm = pmData.find(r => r.id === s.permintaan_id); return (pm && tagBrand(pm)) || s.brand; };
     function cetakNota(s) {
+        const f0 = n => Number(n || 0).toLocaleString('id-ID');
+        const lain = stRows.filter(x => x.id !== s.id && x.no_pi === s.no_pi && x.status !== 'Dibatalkan' && !cetakInfo(x)).sort((a, b) => a.id - b.id);
+        if (lain.length && confirm(`PI ${s.no_pi} masih punya ${lain.length} nota lain yang BELUM dicetak:\n` + [s, ...lain].map(x => `• ${brandNota(x)} · ${x.jenis_kertas} (${f0(x.total_bundles)} bundle)`).join('\n') + `\n\nOK = cetak GABUNGAN (${lain.length + 1} nota) dalam satu lembar.\nBatal = cetak nota ini saja.`)) return cetakGabung([s, ...lain].sort((a, b) => a.id - b.id));
+        cetakNotaSatu(s);
+    }
+    function cetakGabung(list) {
+        const f0 = n => Number(n || 0).toLocaleString('id-ID'), f2 = n => Number(n || 0).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const s0 = list[0], uniq = a => [...new Set(a.filter(Boolean))];
+        const stat = list.every(x => x.status === 'Disepakati') ? 'DISEPAKATI' : 'BELUM SEMUA DISEPAKATI';
+        const rows = list.map((x, i) => { const sel = x.total_bundles - x.qty_minta; return `<tr><td>${i + 1}</td><td style="text-align:left"><b>${esc(brandNota(x))}</b></td><td style="text-align:left">${esc(x.jenis_kertas)} · ${esc(x.watermark)} · ${esc(x.size_kertas)} · ${x.gsm}gsm · ${x.leaves}lv</td><td>${f0(x.qty_minta)}</td><td>${f0(x.jumlah_box)}</td><td><b>${f0(x.total_bundles)}</b></td><td>${f2(x.total_berat)}</td><td>${sel === 0 ? 'sesuai' : (sel > 0 ? '+' : '') + f0(sel)}</td></tr>`; }).join('');
+        const tot = k => list.reduce((a, x) => a + Number(x[k] || 0), 0);
+        const rinci = list.map((x, i) => { const r = Array.isArray(x.rincian) ? x.rincian : []; return `<div class="rin"><b>${i + 1}. ${esc(brandNota(x))}</b> (${esc(x.no_dokumen)}): ` + r.map((b, j) => `${j + 1}) ${f2(b.berat_timbang_kg)}kg=${f0(b.jumlah_bundles)}`).join(' &nbsp;') + '</div>'; }).join('');
+        const lead = uniq(list.map(x => x.leader_setuju_oleh)), adm = uniq(list.map(x => x.admin_setuju_oleh));
+        const ttd = (nama, bagian) => nama.length ? `<div style="height:44px;"></div><div class="ttd-line"></div><div><b>${esc(nama.join(', '))}</b></div><div style="font-size:9px;">Disetujui di aplikasi</div>` : `<div style="height:44px;"></div><div class="ttd-line"></div><div><b>( ........................ )</b></div><div style="font-size:9px;">belum disetujui di aplikasi</div>`;
+        const hal = (label, warna) => `<div class="hal">
+            <div class="hd"><div><b class="firma">THE ROLLING PAPER COMPANY</b><br><span class="jdl">NOTA SERAH TERIMA KERTAS (GABUNGAN)</span></div><div class="lbl" style="color:${warna};border-color:${warna};">${label}</div></div>
+            <div class="nomor">${list.map(x => esc(x.no_dokumen)).join(' &nbsp;·&nbsp; ')} &nbsp;|&nbsp; ${stat} &nbsp;|&nbsp; ${esc(fmtWaktu(s0.created_at))}</div>
+            <div class="info"><div><b>No. PI:</b> ${esc(s0.no_pi)} &nbsp; <b>Brand:</b> ${esc(uniq(list.map(brandNota)).join(', '))}</div></div>
+            <table class="gab"><thead><tr><th>No</th><th>Brand</th><th>Kertas</th><th>Diminta</th><th>Box</th><th>Bundle</th><th>Berat (kg)</th><th>Selisih</th></tr></thead><tbody>${rows}</tbody>
+            <tfoot><tr><td colspan="3" style="text-align:right"><b>TOTAL</b></td><td><b>${f0(tot('qty_minta'))}</b></td><td><b>${f0(tot('jumlah_box'))}</b></td><td><b>${f0(tot('total_bundles'))}</b></td><td><b>${f2(tot('total_berat'))}</b></td><td></td></tr></tfoot></table>
+            <div class="rinbox"><div style="font-weight:bold;font-size:9px;margin-bottom:2px;">Rincian timbang per box (kg = bundle)</div>${rinci}</div>
+            ${list.some(x => x.catatan) ? `<div class="info" style="margin-top:3px;font-size:10px;">${list.filter(x => x.catatan).map(x => `<div><b>Catatan ${esc(brandNota(x))}:</b> ${esc(x.catatan)}</div>`).join('')}</div>` : ''}
+            <div class="ttd"><div class="tb"><div>Diserahkan (Leader Mesin)</div>${ttd(lead)}</div><div class="tb"><div>Diterima (Admin Timbang)</div>${ttd(adm)}</div></div>
+            <div class="ft">${ALAMAT} · Dicetak ${new Date().toLocaleString('id-ID')}</div></div>`;
+        const CSS = `@page{size:A4 portrait;margin:7mm;}
+            *{margin:0;padding:0;box-sizing:border-box;} body{font-family:Arial,sans-serif;font-size:11px;color:#000;background:#fff;}
+            .lembar{width:196mm;height:283mm;display:flex;flex-direction:column;overflow:hidden;}
+            .hal{flex:1 1 0;min-height:0;overflow:hidden;padding:3mm 2mm;transform-origin:top left;} .hal+.hal{border-top:1.5px dashed #888;}
+            .hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #1e3a8a;padding-bottom:3px;}
+            .firma{font-size:14px;color:#1e3a8a;letter-spacing:1px;} .jdl{font-size:11px;font-weight:bold;}
+            .lbl{font-weight:bold;border:2px solid;padding:2px 8px;border-radius:5px;font-size:10px;}
+            .nomor{background:#f1f5f9;text-align:center;font-weight:bold;padding:2px;margin:3px 0;font-size:10px;}
+            .info{border:1.5px solid #1e3a8a;border-radius:6px;padding:3px 6px;line-height:1.4;}
+            table.gab{width:100%;border-collapse:collapse;margin:4px 0;font-size:10px;} table.gab th,table.gab td{border:1px solid #999;padding:2px 3px;text-align:center;} table.gab th{background:#1e3a8a;color:#fff;} table.gab tfoot td{background:#fef9c3;}
+            .rinbox{border:1px dashed #94a3b8;border-radius:5px;padding:3px 5px;} .rin{font-size:8.5px;line-height:1.35;}
+            .ttd{display:flex;justify-content:space-around;margin-top:4px;text-align:center;font-size:10px;} .tb{width:44%;}
+            .ttd-line{margin-top:2px;border-top:1px solid #000;} .ft{margin-top:3px;text-align:center;font-size:8px;color:#555;}`;
+        const FIT = `<script>(function(){var hs=document.querySelectorAll('.hal');hs.forEach(function(el){var inner=el.scrollHeight,box=el.clientHeight;if(inner>box+1){var z=box/inner;el.style.zoom=z;}});})();<\/script>`;
+        bukaCetak(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${esc(list.map(x => x.no_dokumen).join('_'))}</title><style>${CSS}</style></head><body><div class="lembar">${hal('ASLI - untuk Admin', '#1e3a8a')}${hal('COPY - untuk Leader', '#b45309')}</div>${FIT}</body></html>`);
+        list.forEach(x => { catatLog('CETAK_NOTA', x.no_dokumen + ' (gabungan)'); tandaiCetak(x); });
+    }
+    function cetakNotaSatu(s) {
         const rinci = Array.isArray(s.rincian) ? s.rincian : [];
         const f0 = n => Number(n || 0).toLocaleString('id-ID');
         const f2 = n => Number(n || 0).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
