@@ -434,7 +434,7 @@
         if (!r) { $('progCard').style.display = 'none'; $('boxForm').style.display = 'none'; $('specRingkas').style.display = 'none'; $('pmInfo').textContent = ''; $('hasilCard').style.display = 'none'; return; }
         $('boxForm').style.display = 'block';
         $('specRingkas').style.display = 'block';
-        $('specRingkas').innerHTML = `📄 <b>${esc(r.no_pi)}</b> · 🏷️ ${esc(r.brand)}<br>🧻 <b>${esc(r.jenis_kertas)}</b> · 💧 ${esc(r.watermark)} · 📏 ${esc(r.size_kertas)} · ${r.gsm} gsm · ${r.leaves} leaves`;
+        $('specRingkas').innerHTML = `📄 <b>${esc(r.no_pi)}</b> · 🏷️ ${esc(tagBrand(r) || r.brand)}<br>🧻 <b>${esc(r.jenis_kertas)}</b> · 💧 ${esc(r.watermark)} · 📏 ${esc(r.size_kertas)} · ${r.gsm} gsm · ${r.leaves} leaves`;
         const sisa = r.qty_minta - r._timbang, semua = r.box_siap > 0 && r._box >= r.box_siap;
         $('pmInfo').className = 'hint ' + (sisa < 0 ? 'bad' : 'ok');
         $('pmInfo').textContent = `Diminta ${r.qty_minta} | disiapkan Leader ${r.box_siap} box (est. ${r.qty_siap} bundle) | sudah ditimbang ${r._box} dari ${r.box_siap} box (${r._timbang} bundle) | ${sisa >= 0 ? 'sisa ' + sisa : 'LEBIH ' + (-sisa)} bundle dari permintaan.` + (semua ? ' ✅ Semua box sudah ditimbang.' : ` Box berikutnya: ke-${r._box + 1}.`);
@@ -490,7 +490,7 @@
 
         const dataToSave = {
             tanggal: formatDateToDB($('tanggal').value),
-            no_po: r.no_pi, brand: r.brand,
+            no_po: r.no_pi, brand: (tagBrand(r) || r.brand),
             size_kertas: size, gsm: parseInt(gsm), leaves_per_bundle: parseInt(leaves),
             jenis_kertas: jenis, watermark: r.watermark,
             jenis_box: boxType, jumlah_layer: jumlahLayer,
@@ -1328,7 +1328,7 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
         const rows = (data || []).map((d, i) => { tb += d.jumlah_bundles || 0; tk += d.berat_timbang_kg || 0;
             return `<tr><td>${i + 1}</td><td>${esc(d.jenis_box || '')}</td><td>${d.jumlah_layer || 0}</td><td>${Number(d.berat_timbang_kg || 0).toFixed(2)}</td><td>${Number(d.berat_bersih_kg || 0).toFixed(2)}</td><td><b>${d.jumlah_bundles}</b></td></tr>`; }).join('');
         const nBox = (data || []).length;
-        const info = `<b>#${r.id} · PI ${esc(r.no_pi)} · ${esc(r.brand)}</b><br>${esc(r.jenis_kertas)} · ${esc(r.watermark)} · ${esc(r.size_kertas)} · ${r.gsm}gsm · ${r.leaves}lv
+        const info = `<b>#${r.id} · PI ${esc(r.no_pi)} · ${esc(tagBrand(r) || r.brand)}</b><br>${esc(r.jenis_kertas)} · ${esc(r.watermark)} · ${esc(r.size_kertas)} · ${r.gsm}gsm · ${r.leaves}lv
             <br>Diminta <b>${r.qty_minta}</b> bundle | Leader siapkan <b>${r.box_siap}</b> box (estimasi ${r.qty_siap} bundle)
             <br>Sudah ditimbang: <b class="${nBox === r.box_siap ? 'good' : 'warn'}">${nBox} dari ${r.box_siap} box</b>
             <div style="overflow-x:auto;margin-top:8px;"><table><thead><tr><th>Box</th><th>Jenis box</th><th>Layer</th><th>Timbang (kg)</th><th>Bersih (kg)</th><th>Bundles</th></tr></thead><tbody>${rows || '<tr><td colspan="6" style="text-align:center">Belum ada timbangan</td></tr>'}
@@ -1344,7 +1344,7 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
     }
     async function aksiPermintaan(act, id) {
         const r = pmData.find(x => x.id === id); if (!r) return;
-        const ringkas = `<b>#${r.id} · PI ${esc(r.no_pi)} · ${esc(r.brand)}</b><br>${esc(r.jenis_kertas)} · ${esc(r.watermark)} · ${esc(r.size_kertas)} · ${r.gsm}gsm · ${r.leaves}lv<br>Diminta ${r.qty_minta} bundle | disiapkan ${r.box_siap} box (estimasi ${r.qty_siap} bundle)`;
+        const ringkas = `<b>#${r.id} · PI ${esc(r.no_pi)} · ${esc(tagBrand(r) || r.brand)}</b><br>${esc(r.jenis_kertas)} · ${esc(r.watermark)} · ${esc(r.size_kertas)} · ${r.gsm}gsm · ${r.leaves}lv<br>Diminta ${r.qty_minta} bundle | disiapkan ${r.box_siap} box (estimasi ${r.qty_siap} bundle)`;
         const estLama = r.box_siap > 0 ? Math.round(r.qty_siap / r.box_siap) : '';
         const stok = stokMap[specKey(r.size_kertas, r.gsm, r.leaves, r.jenis_kertas, r.watermark)] || 0;
         let ok = false;
@@ -1897,7 +1897,7 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
     function fillLcPm() {
         const el = $('lcPm'); if (!el) return; const prev = el.value;
         const ls = pmData.filter(r => ['Diminta', 'Diproses', 'Produksi'].includes(r.status));
-        el.innerHTML = '<option value="">— isi spesifikasi manual —</option>' + ls.map(r => `<option value="${r.id}">#${r.id} · ${esc(r.no_pi)} · ${esc(r.brand)} · ${esc(r.size_kertas)} · ${r.gsm}gsm · ${r.qty_minta}</option>`).join('');
+        el.innerHTML = '<option value="">— isi spesifikasi manual —</option>' + ls.map(r => `<option value="${r.id}">#${r.id} · ${esc(r.no_pi)} · ${esc(tagBrand(r) || r.brand)} · ${esc(r.size_kertas)} · ${r.gsm}gsm · ${r.qty_minta}</option>`).join('');
         if (ls.some(r => String(r.id) === prev)) el.value = prev;
     }
     $('lcPm').addEventListener('change', () => {
