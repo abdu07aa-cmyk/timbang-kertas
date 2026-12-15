@@ -167,6 +167,7 @@ async function loadHist(){
   const butuhMap = {};
   if (pmIds.length) { const pm = await sb.from('permintaan_produksi').select('id,tanggal_dibutuhkan').in('id', pmIds); (pm.data || []).forEach(p => { if (p.tanggal_dibutuhkan) butuhMap[p.id] = String(p.tanggal_dibutuhkan).slice(0, 10); }); }
   const tglTampil = r => { const m = /^Permintaan produksi #(\d+)/.exec(String(r.keterangan || '')); const b = m && butuhMap[Number(m[1])]; return (b && b < String(r.tanggal)) ? b : r.tanggal; };
+  rows.sort((a, b) => String(tglTampil(b)).localeCompare(String(tglTampil(a))) || b.id - a.id);   /* urut dari tanggal terbaru ke terlama (sesuai tanggal yang tampil) */
   const tglId = t => { const p = String(t || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : esc(t); };
   el.innerHTML = `<div style="margin-bottom:10px;padding:10px;background:#fee2e2;border-radius:8px;font-size:13px">📊 Total Keluar (periode): <b style="color:#b91c1c">${fmt(tot)}</b> | Jumlah Transaksi: ${rows.length}</div>` +
     rows.map(r => { const d = dm[r.detail_id] || {}; const oleh = esc(String(r.created_by || '').split('@')[0]);
