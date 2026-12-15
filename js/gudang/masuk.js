@@ -225,7 +225,7 @@ const NS = GP.mods.masuk = {};
             const tglAwal = document.getElementById('filter_tgl_awal').value;
             const tglAkhir = document.getElementById('filter_tgl_akhir').value;
             
-            let query = sb.from('barang_masuk').select('*').eq('detail_id', parseInt(itemId)).order('tanggal', { ascending: false });
+            let query = sb.from('barang_masuk').select('*').eq('detail_id', parseInt(itemId)).order('tanggal', { ascending: false }).order('id', { ascending: false });
             
             if (tglAwal) query = query.gte('tanggal', tglAwal);
             if (tglAkhir) query = query.lte('tanggal', tglAkhir);
@@ -539,7 +539,7 @@ const NS = GP.mods.masuk = {};
             const tglAwal = document.getElementById('filter_tgl_awal').value;
             const tglAkhir = document.getElementById('filter_tgl_akhir').value;
             
-            let query = sb.from('barang_masuk').select('*, pi_detail(brand, jenis, pi_header(no_pi))').eq('detail_id', currentItemId).order('tanggal', { ascending: false });
+            let query = sb.from('barang_masuk').select('*, pi_detail(brand, jenis, pi_header(no_pi))').eq('detail_id', currentItemId).order('tanggal', { ascending: false }).order('id', { ascending: false });
             if (tglAwal) query = query.gte('tanggal', tglAwal);
             if (tglAkhir) query = query.lte('tanggal', tglAkhir);
             
@@ -985,7 +985,7 @@ async function loadRiwayatSemua() {
   if (!piId) { el.innerHTML = '<div class="info-text">Pilih No PI untuk melihat riwayat barang masuknya.</div>'; return; }
   const ids = ((await sb.from('pi_detail').select('id').eq('pi_id', parseInt(piId))).data || []).map(x => x.id);
   if (!ids.length) { el.innerHTML = '<div class="info-text">PI ini belum punya item.</div>'; return; }
-  const { data, error } = await sb.from('barang_masuk').select('*').in('detail_id', ids).order('id', { ascending: false }).limit(200);
+  const { data, error } = await sb.from('barang_masuk').select('*').in('detail_id', ids).order('tanggal', { ascending: false }).order('id', { ascending: false }).limit(200);
   if (error) { el.innerHTML = '<div class="info-text" style="color:#b91c1c">❌ ' + error.message + '</div>'; return; }
   const rows = data || [];
   if (!rows.length) { el.innerHTML = '<div class="info-text">Belum ada barang masuk untuk PI ini.</div>'; return; }
