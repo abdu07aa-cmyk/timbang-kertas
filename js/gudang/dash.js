@@ -214,53 +214,60 @@ const NS = GP.mods.dash = {};
           const wb = new ExcelJS.Workbook(); wb.creator = 'Gudang Pro';
           const BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
           const lbl = iso => { const p = String(iso).slice(0, 10).split('-'); return p[2] + '-' + BLN[Number(p[1]) - 1]; };
-          const NDATE = 10, C_DATE0 = 6, C_BAL = C_DATE0 + NDATE;   // kolom F..O = tanggal, P = balance
-          const thin = { style: 'thin', color: { argb: 'FF8EA9DB' } }, box = { top: thin, left: thin, bottom: thin, right: thin };
+          const NDATE = 10, C_DATE0 = 6, C_BAL = C_DATE0 + NDATE, C_ST = C_BAL + 1;   // F..O tanggal, P balance, Q status
+          const thin = { style: 'thin', color: { argb: 'FF8EA9DB' } }, tebal = { style: 'medium', color: { argb: 'FF4472C4' } };
+          const box = { top: thin, left: thin, bottom: thin, right: thin };
           const BIRU = 'FF4472C4', BAND = 'FFD9E1F2', TEKS_BIRU = 'FF2F5597';
+          const ST = { SELESAI: ['FFC6EFCE', 'FF006100'], PROSES: ['FFFFEB9C', 'FF7F6000'], BELUM: ['FFFFC7CE', 'FF9C0006'] };
           const buat = (nama, judulTgl, kunciTgl) => {
             const ws = wb.addWorksheet(nama, { views: [{ state: 'frozen', xSplit: 3, ySplit: 3 }] });
-            const w = [5, 18, 22, 12, 12]; for (let i = 0; i < NDATE; i++) w.push(11); w.push(13);
+            const w = [5, 20, 26, 12, 12]; for (let i = 0; i < NDATE; i++) w.push(11); w.push(13, 18);
             ws.columns = w.map(x => ({ width: x }));
-            ws.mergeCells(1, 1, 1, C_BAL); const t = ws.getCell(1, 1); t.value = judul; t.font = { bold: true, size: 20 }; t.alignment = { horizontal: 'center', vertical: 'middle' }; ws.getRow(1).height = 30;
+            ws.mergeCells(1, 1, 1, C_ST); const t = ws.getCell(1, 1); t.value = judul; t.font = { bold: true, size: 20 }; t.alignment = { horizontal: 'center', vertical: 'middle' }; ws.getRow(1).height = 30;
             const h = ['NO', 'NO.PI / BRAND', 'SPESIFICATION MATERIAL', 'QTY PI', 'QTY IN'];
             for (let i = 1; i <= NDATE; i++) h.push(judulTgl + (i > 1 ? i : '') + (i === 1 ? ' DATE' : ''));
-            h.push('BALANCE');
+            h.push('BALANCE', 'STATUS');
             const hr = ws.getRow(3); h.forEach((x, i) => { const c = hr.getCell(i + 1); c.value = x; c.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BIRU } }; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; c.border = box; });
             hr.height = 42;
-            let r = 4, prevBrand = '';
-            const band = (tgls, brand) => {
+            let r = 4;
+            const band = (tgls) => {
               const row = ws.getRow(r);
-              for (let c = 1; c <= C_BAL; c++) { const x = row.getCell(c); x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BAND } }; x.border = box; }
-              if (brand) { ws.mergeCells(r, 2, r, 3); const b = row.getCell(2); b.value = brand; b.font = { bold: true, color: { argb: 'FF7F7F7F' }, size: 10 }; b.alignment = { horizontal: 'center', vertical: 'middle' }; }
+              for (let c = C_DATE0; c < C_BAL; c++) { const x = row.getCell(c); x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BAND } }; x.border = box; }
               (tgls || []).forEach((iso, i) => { const x = row.getCell(C_DATE0 + i); x.value = lbl(iso); x.font = { bold: true, color: { argb: TEKS_BIRU }, size: 9 }; x.alignment = { horizontal: 'center', vertical: 'middle' }; });
               row.height = 16; r++;
             };
             items.forEach((it, idx) => {
               const tg = (it[kunciTgl] || []).slice().sort((a, b) => a[0].localeCompare(b[0]));
               const chunks = []; for (let i = 0; i < tg.length; i += NDATE) chunks.push(tg.slice(i, i + NDATE)); if (!chunks.length) chunks.push([]);
-              band(chunks[0].map(x => x[0]), prevBrand);
+              const r0 = r;
+              band(chunks[0].map(x => x[0]));
               const row = ws.getRow(r);
-              const set = (c, v, o) => { const x = row.getCell(c); x.value = v; x.border = box; x.alignment = { horizontal: o && o.l ? 'left' : 'center', vertical: 'middle', wrapText: true }; x.font = { bold: !!(o && o.b), size: 10 }; if (typeof v === 'number') x.numFmt = '#,##0'; return x; };
-              set(1, idx + 1, { b: 1 }); set(2, it.kode, { b: 1 }); set(3, it.spec); set(4, it.qtyPi, { b: 1 }); set(5, it.qtyIn || null, { b: 1 });
-              for (let i = 0; i < NDATE; i++) { const q = chunks[0][i]; set(C_DATE0 + i, q ? q[1] : null); }
-              set(C_BAL, it.balance);
+              for (let i = 0; i < NDATE; i++) { const q = chunks[0][i]; const x = row.getCell(C_DATE0 + i); x.value = q ? q[1] : null; x.border = box; x.alignment = { horizontal: 'center', vertical: 'middle' }; x.font = { size: 10 }; if (q) x.numFmt = '#,##0'; }
               row.height = 18; r++;
               for (let k = 1; k < chunks.length; k++) {
-                band(chunks[k].map(x => x[0]), '');
-                const rw = ws.getRow(r); for (let c = 1; c <= C_BAL; c++) { const x = rw.getCell(c); x.border = box; }
-                chunks[k].forEach((q, i) => { const x = rw.getCell(C_DATE0 + i); x.value = q[1]; x.numFmt = '#,##0'; x.alignment = { horizontal: 'center' }; x.font = { size: 10 }; });
+                band(chunks[k].map(x => x[0]));
+                const rw = ws.getRow(r); for (let c = C_DATE0; c < C_BAL; c++) rw.getCell(c).border = box;
+                chunks[k].forEach((q, i) => { const x = rw.getCell(C_DATE0 + i); x.value = q[1]; x.numFmt = '#,##0'; x.alignment = { horizontal: 'center', vertical: 'middle' }; x.font = { size: 10 }; });
                 rw.height = 18; r++;
               }
-              prevBrand = it.brand;
+              const r1 = r - 1;   // baris terakhir blok item ini
+              const gabung = (c, v, o) => { ws.mergeCells(r0, c, r1, c); const x = ws.getCell(r0, c); x.value = v; x.alignment = { horizontal: (o && o.l) ? 'left' : 'center', vertical: 'middle', wrapText: true }; x.font = { bold: !!(o && o.b), size: (o && o.s) || 10 }; if (typeof v === 'number') x.numFmt = '#,##0'; return x; };
+              gabung(1, idx + 1, { b: 1 });
+              gabung(2, { richText: [{ text: it.kode, font: { bold: true, size: 10 } }, { text: '\n' + (it.brand || ''), font: { bold: true, size: 9, color: { argb: 'FF7F7F7F' } } }] });
+              gabung(3, it.spec);
+              gabung(4, it.qtyPi, { b: 1 });
+              gabung(5, it.qtyIn || null, { b: 1 });
+              gabung(C_BAL, it.balance, { b: 1 });
+              const sx = gabung(C_ST, it.statusTxt || it.status || '', { b: 1, s: 9 });
+              const warna = ST[it.status]; if (warna) { sx.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: warna[0] } }; sx.font = { bold: true, size: 9, color: { argb: warna[1] } }; }
+              for (let rr = r0; rr <= r1; rr++) for (let c = 1; c <= C_ST; c++) { const x = ws.getCell(rr, c); x.border = { ...(x.border || box), left: thin, right: thin, top: rr === r0 ? tebal : thin, bottom: rr === r1 ? tebal : thin }; }
             });
-            band([], prevBrand);
             ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
           };
           buat('Request (Keluar)', 'MATERIAL REQUEST', 'keluarByDate');
           buat('Barang Masuk', 'MATERIAL IN', 'masukByDate');
           return wb;
         }
-        
         function muatExcelJS() {
             return new Promise((ok, gagal) => {
                 if (window.ExcelJS) return ok(window.ExcelJS);
@@ -300,6 +307,8 @@ const NS = GP.mods.dash = {};
                     kode: String(i.no_pi || '').trim().split(/[\s(]/)[0], brand: String(i.brand || '').toUpperCase(),
                     spec: String(i.jenis || '') + (i.size && i.size !== '-' && !String(i.jenis || '').toUpperCase().includes(String(i.size).toUpperCase()) ? ' ' + i.size : ''),
                     qtyPi: Number(i.qty_pi || 0), qtyIn: Number(i.masuk || 0), balance: Number(i.stok || 0),
+                    status: i.keluar >= i.qty_pi ? 'SELESAI' : (i.keluar > 0 ? 'PROSES' : 'BELUM'),
+                    statusTxt: i.keluar >= i.qty_pi ? 'SELESAI' : (i.keluar > 0 ? 'PROSES · kurang ' + (i.qty_pi - i.keluar).toLocaleString('id-ID') : 'BELUM'),
                     keluarByDate: Object.entries(kMap[i.detailId] || {}), masukByDate: Object.entries(mMap[i.detailId] || {})
                 }));
                 const wb = laporanBuild(ExcelJS, items, 'SUPPLY MATERIAL ' + new Date().getFullYear());
