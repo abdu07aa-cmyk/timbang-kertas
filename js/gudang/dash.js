@@ -264,8 +264,32 @@ const NS = GP.mods.dash = {};
             });
             ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
           };
+          const rinci = () => {   // lembar datar: 1 baris = 1 transaksi, mudah difilter / dijadikan pivot
+            const ws = wb.addWorksheet('Data Rinci (Filter)', { views: [{ state: 'frozen', ySplit: 1 }] });
+            ws.columns = [{ header: 'NO.PI', width: 18 }, { header: 'BRAND', width: 20 }, { header: 'SPESIFIKASI MATERIAL', width: 28 }, { header: 'JENIS', width: 12 }, { header: 'TANGGAL', width: 13 }, { header: 'QTY', width: 13 }, { header: 'QTY PI', width: 13 }, { header: 'QTY IN (TOTAL)', width: 14 }, { header: 'BALANCE', width: 13 }, { header: 'STATUS', width: 22 }];
+            const hr = ws.getRow(1); hr.height = 28;
+            hr.eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BIRU } }; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; c.border = box; });
+            let n = 0;
+            items.forEach(it => {
+              const baris = [];
+              (it.keluarByDate || []).forEach(([t, q]) => baris.push(['KELUAR', t, q]));
+              (it.masukByDate || []).forEach(([t, q]) => baris.push(['MASUK', t, q]));
+              if (!baris.length) baris.push(['', null, null]);
+              baris.sort((a, b) => String(a[1] || '').localeCompare(String(b[1] || '')) || a[0].localeCompare(b[0]));
+              baris.forEach(([j, t, q]) => {
+                const row = ws.addRow([it.kode, it.brand, it.spec, j, t ? new Date(Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 1, +t.slice(8, 10))) : null, q, it.qtyPi, it.qtyIn || 0, it.balance, it.statusTxt || it.status || '']);
+                row.eachCell({ includeEmpty: true }, (c, i) => { c.border = box; c.font = { size: 10 }; c.alignment = { vertical: 'middle', horizontal: i <= 3 ? 'left' : 'center' }; if (n % 2) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA[1] } }; });
+                row.getCell(5).numFmt = 'dd-mmm-yyyy'; [6, 7, 8, 9].forEach(i => row.getCell(i).numFmt = '#,##0');
+                const w = ST[it.status]; if (w) { const c = row.getCell(10); c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: w[0] } }; c.font = { bold: true, size: 9, color: { argb: w[1] } }; }
+                const jc = row.getCell(4); if (j === 'KELUAR') jc.font = { size: 10, bold: true, color: { argb: 'FFB45309' } }; if (j === 'MASUK') jc.font = { size: 10, bold: true, color: { argb: 'FF047857' } };
+                n++;
+              });
+            });
+            ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 10 } };
+          };
           buat('Request (Keluar)', 'MATERIAL REQUEST', 'keluarByDate');
           buat('Barang Masuk', 'MATERIAL IN', 'masukByDate');
+          rinci();
           return wb;
         }
         function muatExcelJS() {
