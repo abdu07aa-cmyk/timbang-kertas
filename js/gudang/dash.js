@@ -59,7 +59,8 @@ const NS = GP.mods.dash = {};
                     status: status,
                     statusClass: statusClass,
                     archived: header?.is_archived || false,
-                    detailId: detail.id
+                    detailId: detail.id,
+                    piId: detail.pi_id
                 });
             }
             
@@ -92,7 +93,7 @@ const NS = GP.mods.dash = {};
                 <div class="card">
                     <div class="card-title">
                         <span>📋 STOK GUDANG & STATUS PI</span>
-                        <button class="btn-export" onclick="GP.mods.dash.exportExcel()">📎 Export Excel</button>
+                        <button class="btn-export" onclick="GP.mods.dash.exportExcel()">📎 Export Excel</button> <button class="btn-export" style="background:#1d4ed8" onclick="GP.mods.dash.exportLaporan()">📊 Laporan Supply (per tanggal)</button>
                     </div>
                     <div class="filter-bar">
                         <input type="text" id="searchInput" placeholder="🔍 Cari No PI, Brand, Jenis..." onkeyup="GP.mods.dash.filterData()">
@@ -206,6 +207,109 @@ const NS = GP.mods.dash = {};
             filterData();
         }
         
+
+        /* ===== Laporan SUPPLY MATERIAL: per item, kolom tanggal request (keluar) & tanggal masuk, balance = stok ===== */
+        /* Pembangun lembar "SUPPLY MATERIAL" (dipakai di aplikasi & diuji terpisah) */
+        function laporanBuild(ExcelJS, items, judul) {
+          const wb = new ExcelJS.Workbook(); wb.creator = 'Gudang Pro';
+          const BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+          const lbl = iso => { const p = String(iso).slice(0, 10).split('-'); return p[2] + '-' + BLN[Number(p[1]) - 1]; };
+          const NDATE = 10, C_DATE0 = 6, C_BAL = C_DATE0 + NDATE;   // kolom F..O = tanggal, P = balance
+          const thin = { style: 'thin', color: { argb: 'FF8EA9DB' } }, box = { top: thin, left: thin, bottom: thin, right: thin };
+          const BIRU = 'FF4472C4', BAND = 'FFD9E1F2', TEKS_BIRU = 'FF2F5597';
+          const buat = (nama, judulTgl, kunciTgl) => {
+            const ws = wb.addWorksheet(nama, { views: [{ state: 'frozen', xSplit: 3, ySplit: 3 }] });
+            const w = [5, 18, 22, 12, 12]; for (let i = 0; i < NDATE; i++) w.push(11); w.push(13);
+            ws.columns = w.map(x => ({ width: x }));
+            ws.mergeCells(1, 1, 1, C_BAL); const t = ws.getCell(1, 1); t.value = judul; t.font = { bold: true, size: 20 }; t.alignment = { horizontal: 'center', vertical: 'middle' }; ws.getRow(1).height = 30;
+            const h = ['NO', 'NO.PI / BRAND', 'SPESIFICATION MATERIAL', 'QTY PI', 'QTY IN'];
+            for (let i = 1; i <= NDATE; i++) h.push(judulTgl + (i > 1 ? i : '') + (i === 1 ? ' DATE' : ''));
+            h.push('BALANCE');
+            const hr = ws.getRow(3); h.forEach((x, i) => { const c = hr.getCell(i + 1); c.value = x; c.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BIRU } }; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; c.border = box; });
+            hr.height = 42;
+            let r = 4, prevBrand = '';
+            const band = (tgls, brand) => {
+              const row = ws.getRow(r);
+              for (let c = 1; c <= C_BAL; c++) { const x = row.getCell(c); x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BAND } }; x.border = box; }
+              if (brand) { ws.mergeCells(r, 2, r, 3); const b = row.getCell(2); b.value = brand; b.font = { bold: true, color: { argb: 'FF7F7F7F' }, size: 10 }; b.alignment = { horizontal: 'center', vertical: 'middle' }; }
+              (tgls || []).forEach((iso, i) => { const x = row.getCell(C_DATE0 + i); x.value = lbl(iso); x.font = { bold: true, color: { argb: TEKS_BIRU }, size: 9 }; x.alignment = { horizontal: 'center', vertical: 'middle' }; });
+              row.height = 16; r++;
+            };
+            items.forEach((it, idx) => {
+              const tg = (it[kunciTgl] || []).slice().sort((a, b) => a[0].localeCompare(b[0]));
+              const chunks = []; for (let i = 0; i < tg.length; i += NDATE) chunks.push(tg.slice(i, i + NDATE)); if (!chunks.length) chunks.push([]);
+              band(chunks[0].map(x => x[0]), prevBrand);
+              const row = ws.getRow(r);
+              const set = (c, v, o) => { const x = row.getCell(c); x.value = v; x.border = box; x.alignment = { horizontal: o && o.l ? 'left' : 'center', vertical: 'middle', wrapText: true }; x.font = { bold: !!(o && o.b), size: 10 }; if (typeof v === 'number') x.numFmt = '#,##0'; return x; };
+              set(1, idx + 1, { b: 1 }); set(2, it.kode, { b: 1 }); set(3, it.spec); set(4, it.qtyPi, { b: 1 }); set(5, it.qtyIn || null, { b: 1 });
+              for (let i = 0; i < NDATE; i++) { const q = chunks[0][i]; set(C_DATE0 + i, q ? q[1] : null); }
+              set(C_BAL, it.balance);
+              row.height = 18; r++;
+              for (let k = 1; k < chunks.length; k++) {
+                band(chunks[k].map(x => x[0]), '');
+                const rw = ws.getRow(r); for (let c = 1; c <= C_BAL; c++) { const x = rw.getCell(c); x.border = box; }
+                chunks[k].forEach((q, i) => { const x = rw.getCell(C_DATE0 + i); x.value = q[1]; x.numFmt = '#,##0'; x.alignment = { horizontal: 'center' }; x.font = { size: 10 }; });
+                rw.height = 18; r++;
+              }
+              prevBrand = it.brand;
+            });
+            band([], prevBrand);
+            ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
+          };
+          buat('Request (Keluar)', 'MATERIAL REQUEST', 'keluarByDate');
+          buat('Barang Masuk', 'MATERIAL IN', 'masukByDate');
+          return wb;
+        }
+        
+        function muatExcelJS() {
+            return new Promise((ok, gagal) => {
+                if (window.ExcelJS) return ok(window.ExcelJS);
+                const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
+                sc.onload = () => ok(window.ExcelJS); sc.onerror = () => gagal(new Error('Gagal memuat pustaka Excel (cek koneksi internet)'));
+                document.head.appendChild(sc);
+            });
+        }
+        async function exportLaporan() {
+            const search = document.getElementById('searchInput').value.toLowerCase();
+            const statusFilter = document.getElementById('filterStatus').value;
+            const showArchived = document.getElementById('showArchived').checked;
+            let f = [...allData];
+            if (!showArchived) f = f.filter(i => !i.archived);
+            if (search) f = f.filter(i => i.no_pi.toLowerCase().includes(search) || i.brand.toLowerCase().includes(search) || i.jenis.toLowerCase().includes(search));
+            if (statusFilter === 'selesai') f = f.filter(i => i.keluar >= i.qty_pi);
+            if (statusFilter === 'proses') f = f.filter(i => i.keluar > 0 && i.keluar < i.qty_pi);
+            if (statusFilter === 'belum') f = f.filter(i => i.keluar === 0);
+            if (!f.length) { alert('Tidak ada data'); return; }
+            if (!confirm('Buat laporan SUPPLY MATERIAL (Excel) untuk ' + f.length + ' item yang sedang tampil di daftar?\n\nTips: pakai kotak cari / filter status / centang arsip dulu bila hanya ingin sebagian PI.')) return;
+            GP.toast('⏳ Menyiapkan laporan...', 'success');
+            try {
+                const ExcelJS = await muatExcelJS();
+                const ambil = async (mk) => { let out = [], dari = 0; for (;;) { const { data, error } = await mk().range(dari, dari + 999); if (error || !data) break; out = out.concat(data); if (data.length < 1000) break; dari += 1000; } return out; };
+                const ids = new Set(f.map(i => i.detailId));
+                const [kel, mas] = await Promise.all([ambil(() => sb.from('barang_keluar').select('detail_id,tanggal,qty,keterangan').order('id')), ambil(() => sb.from('barang_masuk').select('detail_id,tanggal,qty,keterangan').order('id'))]);
+                /* tanggal request = tanggal DIBUTUHKAN (jika lebih awal dari tanggal input), sama seperti di Histori Barang Keluar */
+                const pmIds = [...new Set(kel.filter(r => ids.has(r.detail_id)).map(r => (/^Permintaan produksi #(\d+)/.exec(String(r.keterangan || '')) || [])[1]).filter(Boolean).map(Number))];
+                const butuh = {};
+                for (let i = 0; i < pmIds.length; i += 150) { const pm = await sb.from('permintaan_produksi').select('id,tanggal_dibutuhkan').in('id', pmIds.slice(i, i + 150)); (pm.data || []).forEach(p => { if (p.tanggal_dibutuhkan) butuh[p.id] = String(p.tanggal_dibutuhkan).slice(0, 10); }); }
+                const tglK = r => { const m = /^Permintaan produksi #(\d+)/.exec(String(r.keterangan || '')); const b = m && butuh[Number(m[1])]; return (b && b < String(r.tanggal)) ? b : String(r.tanggal).slice(0, 10); };
+                const kMap = {}, mMap = {};
+                kel.forEach(r => { if (!ids.has(r.detail_id) || /^Pindah ke stok pendukung/i.test(r.keterangan || '')) return; const t = tglK(r); const o = kMap[r.detail_id] = kMap[r.detail_id] || {}; o[t] = (o[t] || 0) + Number(r.qty || 0); });
+                mas.forEach(r => { if (!ids.has(r.detail_id) || String(r.keterangan || '').startsWith('[📄')) return; const t = String(r.tanggal).slice(0, 10); const o = mMap[r.detail_id] = mMap[r.detail_id] || {}; o[t] = (o[t] || 0) + Number(r.qty || 0); });
+                const urut = f.slice().sort((a, b) => (a.piId - b.piId) || (a.detailId - b.detailId));
+                const items = urut.map(i => ({
+                    kode: String(i.no_pi || '').trim().split(/[\s(]/)[0], brand: String(i.brand || '').toUpperCase(),
+                    spec: String(i.jenis || '') + (i.size && i.size !== '-' && !String(i.jenis || '').toUpperCase().includes(String(i.size).toUpperCase()) ? ' ' + i.size : ''),
+                    qtyPi: Number(i.qty_pi || 0), qtyIn: Number(i.masuk || 0), balance: Number(i.stok || 0),
+                    keluarByDate: Object.entries(kMap[i.detailId] || {}), masukByDate: Object.entries(mMap[i.detailId] || {})
+                }));
+                const wb = laporanBuild(ExcelJS, items, 'SUPPLY MATERIAL ' + new Date().getFullYear());
+                const buf = await wb.xlsx.writeBuffer();
+                const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+                a.download = 'Laporan_Supply_Material_' + new Date().toISOString().slice(0, 10) + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+                GP.toast('✅ Laporan dibuat', 'success');
+            } catch (e) { alert('❌ Gagal membuat laporan: ' + (e.message || e)); }
+        }
+
         function exportExcel() {
             const search = document.getElementById('searchInput').value.toLowerCase();
             const statusFilter = document.getElementById('filterStatus').value;
@@ -384,6 +488,7 @@ NS.renderDashboard = renderDashboard;
 NS.filterData = filterData;
 NS.resetFilter = resetFilter;
 NS.exportExcel = exportExcel;
+NS.exportLaporan = exportLaporan;
 NS.normEq = normEq;
 NS.doTarikKeStokPendukung = doTarikKeStokPendukung;
 NS.tarikDashboard = tarikDashboard;
