@@ -261,7 +261,7 @@ const NS = GP.mods.dash = {};
                   const x = ws.getCell(rr, c); x.value = v;
                   const warna = c === C_ST && w2 ? w2[0] : z;
                   x.fill = isi(warna);
-                  x.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+                  x.alignment = { horizontal: 'center', vertical: 'middle', shrinkToFit: true };   // tanpa wrap: baris tidak membesar walau kolom sempit setelah di-paste
                   const tampak = c === C_ST && w2 ? w2[1] : (c === 3 ? 'FF6B7280' : 'FF000000');
                   x.font = { bold: c !== 4, size: c === C_ST ? 9 : 10, color: { argb: akhir ? tampak : warna } };   // baris atas: tulisan disamarkan
                 });
