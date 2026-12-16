@@ -215,15 +215,15 @@ const NS = GP.mods.dash = {};
           const BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
           const lbl = iso => { const p = String(iso).slice(0, 10).split('-'); return p[2] + '-' + BLN[Number(p[1]) - 1]; };
           const NDATE = 10, C_DATE0 = 6, C_BAL = C_DATE0 + NDATE, C_ST = C_BAL + 1;   // F..O tanggal, P balance, Q status
-          const thin = { style: 'thin', color: { argb: 'FF8EA9DB' } }, tebal = { style: 'medium', color: { argb: 'FF4472C4' } };
+          const thin = { style: 'thin', color: { argb: 'FFD0D7E2' } }, tebal = { style: 'medium', color: { argb: 'FF9FB3CF' } };
           const box = { top: thin, left: thin, bottom: thin, right: thin };
-          const BIRU = 'FF4472C4', BAND = 'FFD9E1F2', TEKS_BIRU = 'FF2F5597';
-          const ST = { SELESAI: ['FFC6EFCE', 'FF006100'], PROSES: ['FFFFEB9C', 'FF7F6000'], BELUM: ['FFFFC7CE', 'FF9C0006'] };
+          const BIRU = 'FF1F3A5F', BAND = 'FFE8EEF7', TEKS_BIRU = 'FF1F3A5F', ZEBRA = ['FFFFFFFF', 'FFF6F8FB'];
+          const ST = { SELESAI: ['FFD1FAE5', 'FF065F46'], PROSES: ['FFFEF3C7', 'FF92400E'], BELUM: ['FFFEE2E2', 'FF991B1B'] };
           const buat = (nama, judulTgl, kunciTgl) => {
             const ws = wb.addWorksheet(nama, { views: [{ state: 'frozen', xSplit: 3, ySplit: 3 }] });
             const w = [5, 20, 26, 12, 12]; for (let i = 0; i < NDATE; i++) w.push(11); w.push(13, 18);
             ws.columns = w.map(x => ({ width: x }));
-            ws.mergeCells(1, 1, 1, C_ST); const t = ws.getCell(1, 1); t.value = judul; t.font = { bold: true, size: 20 }; t.alignment = { horizontal: 'center', vertical: 'middle' }; ws.getRow(1).height = 30;
+            ws.mergeCells(1, 1, 1, C_ST); const t = ws.getCell(1, 1); t.value = judul; t.font = { bold: true, size: 20, color: { argb: 'FF1F3A5F' } }; t.alignment = { horizontal: 'center', vertical: 'middle' }; ws.getRow(1).height = 30;
             const h = ['NO', 'NO.PI / BRAND', 'SPESIFICATION MATERIAL', 'QTY PI', 'QTY IN'];
             for (let i = 1; i <= NDATE; i++) h.push(judulTgl + (i > 1 ? i : '') + (i === 1 ? ' DATE' : ''));
             h.push('BALANCE', 'STATUS');
@@ -242,18 +242,18 @@ const NS = GP.mods.dash = {};
               const r0 = r;
               band(chunks[0].map(x => x[0]));
               const row = ws.getRow(r);
-              for (let i = 0; i < NDATE; i++) { const q = chunks[0][i]; const x = row.getCell(C_DATE0 + i); x.value = q ? q[1] : null; x.border = box; x.alignment = { horizontal: 'center', vertical: 'middle' }; x.font = { size: 10 }; if (q) x.numFmt = '#,##0'; }
+              for (let i = 0; i < NDATE; i++) { const q = chunks[0][i]; const x = row.getCell(C_DATE0 + i); x.value = q ? q[1] : null; x.border = box; x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA[idx % 2] } }; x.alignment = { horizontal: 'center', vertical: 'middle' }; x.font = { size: 10 }; if (q) x.numFmt = '#,##0'; }
               row.height = 18; r++;
               for (let k = 1; k < chunks.length; k++) {
                 band(chunks[k].map(x => x[0]));
-                const rw = ws.getRow(r); for (let c = C_DATE0; c < C_BAL; c++) rw.getCell(c).border = box;
-                chunks[k].forEach((q, i) => { const x = rw.getCell(C_DATE0 + i); x.value = q[1]; x.numFmt = '#,##0'; x.alignment = { horizontal: 'center', vertical: 'middle' }; x.font = { size: 10 }; });
+                const rw = ws.getRow(r); for (let c = C_DATE0; c < C_BAL; c++) { rw.getCell(c).border = box; rw.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA[idx % 2] } }; }
+                chunks[k].forEach((q, i) => { const x = rw.getCell(C_DATE0 + i); x.value = q[1]; x.numFmt = '#,##0'; x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA[idx % 2] } }; x.alignment = { horizontal: 'center', vertical: 'middle' }; x.font = { size: 10 }; });
                 rw.height = 18; r++;
               }
               const r1 = r - 1;   // baris terakhir blok item ini
-              const gabung = (c, v, o) => { ws.mergeCells(r0, c, r1, c); const x = ws.getCell(r0, c); x.value = v; x.alignment = { horizontal: (o && o.l) ? 'left' : 'center', vertical: 'middle', wrapText: true }; x.font = { bold: !!(o && o.b), size: (o && o.s) || 10 }; if (typeof v === 'number') x.numFmt = '#,##0'; return x; };
+              const gabung = (c, v, o) => { ws.mergeCells(r0, c, r1, c); const x = ws.getCell(r0, c); x.value = v; x.alignment = { horizontal: (o && o.l) ? 'left' : 'center', vertical: 'middle', wrapText: true }; x.font = { bold: !!(o && o.b), size: (o && o.s) || 10, color: (typeof v === 'number' && v < 0 && c === C_BAL) ? { argb: 'FFB91C1C' } : undefined }; x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA[idx % 2] } }; if (typeof v === 'number') x.numFmt = '#,##0'; return x; };
               gabung(1, idx + 1, { b: 1 });
-              gabung(2, { richText: [{ text: it.kode, font: { bold: true, size: 10 } }, { text: '\n' + (it.brand || ''), font: { bold: true, size: 9, color: { argb: 'FF7F7F7F' } } }] });
+              gabung(2, { richText: [{ text: it.kode, font: { bold: true, size: 10 } }, { text: '\n' + (it.brand || ''), font: { bold: true, size: 9, color: { argb: 'FF6B7280' } } }] });
               gabung(3, it.spec);
               gabung(4, it.qtyPi, { b: 1 });
               gabung(5, it.qtyIn || null, { b: 1 });
