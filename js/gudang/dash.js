@@ -214,54 +214,68 @@ const NS = GP.mods.dash = {};
           const wb = new ExcelJS.Workbook(); wb.creator = 'Gudang Pro';
           const BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
           const lbl = iso => { const p = String(iso).slice(0, 10).split('-'); return p[2] + '-' + BLN[Number(p[1]) - 1]; };
-          const NDATE = 10, C_DATE0 = 6, C_BAL = C_DATE0 + NDATE, C_ST = C_BAL + 1;   // F..O tanggal, P balance, Q status
+          const NDATE = 10, C_DATE0 = 7, C_BAL = C_DATE0 + NDATE, C_ST = C_BAL + 1;   // F..O tanggal, P balance, Q status
           const thin = { style: 'thin', color: { argb: 'FFD0D7E2' } }, tebal = { style: 'medium', color: { argb: 'FF9FB3CF' } };
           const box = { top: thin, left: thin, bottom: thin, right: thin };
           const BIRU = 'FF1F3A5F', BAND = 'FFE8EEF7', TEKS_BIRU = 'FF1F3A5F', ZEBRA = ['FFFFFFFF', 'FFF6F8FB'];
           const ST = { SELESAI: ['FFD1FAE5', 'FF065F46'], PROSES: ['FFFEF3C7', 'FF92400E'], BELUM: ['FFFEE2E2', 'FF991B1B'] };
           const buat = (nama, judulTgl, kunciTgl) => {
-            const ws = wb.addWorksheet(nama, { views: [{ state: 'frozen', xSplit: 3, ySplit: 3 }] });
-            const w = [5, 20, 26, 12, 12]; for (let i = 0; i < NDATE; i++) w.push(11); w.push(13, 18);
+            /* satu blok item = 2 baris (tanggal + jumlah). Kolom teks (No, PI, Brand, Spesifikasi, Status) diisi di KEDUA baris
+               (baris atas disamarkan dengan warna sama), supaya FILTER menampilkan/menyembunyikan kedua baris sekaligus. */
+            const ws = wb.addWorksheet(nama, { views: [{ state: 'frozen', xSplit: 4, ySplit: 3 }] });
+            const w = [5, 18, 18, 26, 12, 12]; for (let i = 0; i < NDATE; i++) w.push(11); w.push(13, 20);
             ws.columns = w.map(x => ({ width: x }));
             ws.mergeCells(1, 1, 1, C_ST); const t = ws.getCell(1, 1); t.value = judul; t.font = { bold: true, size: 20, color: { argb: 'FF1F3A5F' } }; t.alignment = { horizontal: 'center', vertical: 'middle' }; ws.getRow(1).height = 30;
-            const h = ['NO', 'NO.PI / BRAND', 'SPESIFICATION MATERIAL', 'QTY PI', 'QTY IN'];
+            const h = ['NO', 'NO.PI', 'BRAND', 'SPESIFICATION MATERIAL', 'QTY PI', 'QTY IN'];
             for (let i = 1; i <= NDATE; i++) h.push(judulTgl + (i > 1 ? i : '') + (i === 1 ? ' DATE' : ''));
             h.push('BALANCE', 'STATUS');
             const hr = ws.getRow(3); h.forEach((x, i) => { const c = hr.getCell(i + 1); c.value = x; c.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 10 }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BIRU } }; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; c.border = box; });
             hr.height = 42;
+            const isi = rgb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: rgb } });
             let r = 4;
             const band = (tgls) => {
               const row = ws.getRow(r);
-              for (let c = C_DATE0; c < C_BAL; c++) { const x = row.getCell(c); x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BAND } }; x.border = box; }
+              for (let c = C_DATE0; c < C_BAL; c++) { const x = row.getCell(c); x.fill = isi(BAND); x.border = box; }
               (tgls || []).forEach((iso, i) => { const x = row.getCell(C_DATE0 + i); x.value = lbl(iso); x.font = { bold: true, color: { argb: TEKS_BIRU }, size: 9 }; x.alignment = { horizontal: 'center', vertical: 'middle' }; });
               row.height = 16; r++;
             };
             items.forEach((it, idx) => {
+              const z = ZEBRA[idx % 2];
               const tg = (it[kunciTgl] || []).slice().sort((a, b) => a[0].localeCompare(b[0]));
               const chunks = []; for (let i = 0; i < tg.length; i += NDATE) chunks.push(tg.slice(i, i + NDATE)); if (!chunks.length) chunks.push([]);
               const r0 = r;
               band(chunks[0].map(x => x[0]));
-              const row = ws.getRow(r);
-              for (let i = 0; i < NDATE; i++) { const q = chunks[0][i]; const x = row.getCell(C_DATE0 + i); x.value = q ? q[1] : null; x.border = box; x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA[idx % 2] } }; x.alignment = { horizontal: 'center', vertical: 'middle' }; x.font = { size: 10 }; if (q) x.numFmt = '#,##0'; }
-              row.height = 18; r++;
-              for (let k = 1; k < chunks.length; k++) {
-                band(chunks[k].map(x => x[0]));
-                const rw = ws.getRow(r); for (let c = C_DATE0; c < C_BAL; c++) { rw.getCell(c).border = box; rw.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA[idx % 2] } }; }
-                chunks[k].forEach((q, i) => { const x = rw.getCell(C_DATE0 + i); x.value = q[1]; x.numFmt = '#,##0'; x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA[idx % 2] } }; x.alignment = { horizontal: 'center', vertical: 'middle' }; x.font = { size: 10 }; });
-                rw.height = 18; r++;
+              const qtyRow = (k) => {
+                const row = ws.getRow(r);
+                for (let i = 0; i < NDATE; i++) { const q = chunks[k][i]; const x = row.getCell(C_DATE0 + i); x.value = q ? q[1] : null; x.border = box; x.fill = isi(z); x.alignment = { horizontal: 'center', vertical: 'middle' }; x.font = { size: 10 }; if (q) x.numFmt = '#,##0'; }
+                row.height = 18; r++;
+              };
+              qtyRow(0);
+              for (let k = 1; k < chunks.length; k++) { band(chunks[k].map(x => x[0])); qtyRow(k); }
+              const r1 = r - 1;
+              const w2 = ST[it.status], stTxt = it.statusTxt || it.status || '';
+              const kunci = [[1, idx + 1, 'c'], [2, it.kode, 'c'], [3, it.brand || '', 'c'], [4, it.spec, 'c'], [C_ST, stTxt, 'c']];
+              for (let rr = r0; rr <= r1; rr++) {
+                const akhir = rr === r1;
+                kunci.forEach(([c, v]) => {
+                  const x = ws.getCell(rr, c); x.value = v;
+                  const warna = c === C_ST && w2 ? w2[0] : z;
+                  x.fill = isi(warna);
+                  x.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+                  const tampak = c === C_ST && w2 ? w2[1] : (c === 3 ? 'FF6B7280' : 'FF000000');
+                  x.font = { bold: c !== 4, size: c === C_ST ? 9 : 10, color: { argb: akhir ? tampak : warna } };   // baris atas: tulisan disamarkan
+                });
+                if (akhir) {
+                  const num = (c, v, neg) => { const x = ws.getCell(rr, c); x.value = v; x.numFmt = '#,##0'; x.fill = isi(z); x.alignment = { horizontal: 'center', vertical: 'middle' }; x.font = { bold: true, size: 10, color: (neg && v < 0) ? { argb: 'FFB91C1C' } : undefined }; };
+                  num(5, it.qtyPi); num(6, it.qtyIn || null); num(C_BAL, it.balance, true);
+                } else { [5, 6, C_BAL].forEach(c => { ws.getCell(rr, c).fill = isi(z); }); }
+                for (let c = 1; c <= C_ST; c++) {
+                  const x = ws.getCell(rr, c); const kolomKiri = c <= 6 || c >= C_BAL;
+                  x.border = { left: thin, right: thin, top: rr === r0 ? tebal : (kolomKiri ? undefined : thin), bottom: rr === r1 ? tebal : (kolomKiri ? undefined : thin) };
+                }
               }
-              const r1 = r - 1;   // baris terakhir blok item ini
-              const gabung = (c, v, o) => { ws.mergeCells(r0, c, r1, c); const x = ws.getCell(r0, c); x.value = v; x.alignment = { horizontal: (o && o.l) ? 'left' : 'center', vertical: 'middle', wrapText: true }; x.font = { bold: !!(o && o.b), size: (o && o.s) || 10, color: (typeof v === 'number' && v < 0 && c === C_BAL) ? { argb: 'FFB91C1C' } : undefined }; x.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA[idx % 2] } }; if (typeof v === 'number') x.numFmt = '#,##0'; return x; };
-              gabung(1, idx + 1, { b: 1 });
-              gabung(2, { richText: [{ text: it.kode, font: { bold: true, size: 10 } }, { text: '\n' + (it.brand || ''), font: { bold: true, size: 9, color: { argb: 'FF6B7280' } } }] });
-              gabung(3, it.spec);
-              gabung(4, it.qtyPi, { b: 1 });
-              gabung(5, it.qtyIn || null, { b: 1 });
-              gabung(C_BAL, it.balance, { b: 1 });
-              const sx = gabung(C_ST, it.statusTxt || it.status || '', { b: 1, s: 9 });
-              const warna = ST[it.status]; if (warna) { sx.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: warna[0] } }; sx.font = { bold: true, size: 9, color: { argb: warna[1] } }; }
-              for (let rr = r0; rr <= r1; rr++) for (let c = 1; c <= C_ST; c++) { const x = ws.getCell(rr, c); x.border = { ...(x.border || box), left: thin, right: thin, top: rr === r0 ? tebal : thin, bottom: rr === r1 ? tebal : thin }; }
             });
+            ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: C_ST } };
             ws.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, paperSize: 9 };
           };
           const rinci = () => {   // lembar datar: 1 baris = 1 transaksi, mudah difilter / dijadikan pivot
