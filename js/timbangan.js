@@ -45,13 +45,13 @@
         produksi: [],
         qc: [],
         admin:  [['page1','📦 Timbang'],['page2','📜 Riwayat'],['page3','📝 Permintaan'],['page8','🧾 Serah Terima'],['page6','🗂️ Master'],['page7','📋 Log']],
-        leader: [['page4','🏭 Antrian'],['page9','🧮 Hitung'],['page5','📊 Stok'],['page8','🧾 Serah Terima'],['page6','🗂️ Master'],['page7','📋 Log']]
+        leader: [['page4','🏭 Antrian'],['page9','🧮 Hitung'],['page5','📊 Stok'],['page1','⚖️ Timbang'],['page2','📜 Riwayat Timbang'],['page8','🧾 Serah Terima'],['page6','🗂️ Master'],['page7','📋 Log']]
     };
     const MENU = [
         ['UTAMA', [['gp:dash','📊','Dashboard',['admin','leader','produksi','qc']]]],
         ['GUDANG', [['gp:pi','📝','Input PI',['admin']],['gp:masuk','📥','Barang Masuk',['admin']],['gp:keluar','📤','Barang Keluar',['admin']],['gp:sp','📦','Stok Pendukung',['admin']],['gp:track','🧭','Tracking Material',['admin']]]],
         ['PRODUKSI', [['gp:qc','🔍','QC Inspection',['admin','qc']],['gp:diecut','✂️','Proses Diecut',['admin','leader']],['gp:hasil','🏭','Serah Hasil Diecut',['admin','leader','qc']],['gp:perm','📋','Permintaan Produksi',['admin','produksi']],['gp:ret','↩️','Return Produksi',['admin','produksi']]]],
-        ['TIMBANGAN KERTAS', [['page1','📦','Timbang',['admin']],['page2','📜','Riwayat',['admin']],['page3','📝','Permintaan Kertas',['admin']],['page4','🏭','Antrian',['leader']],['page9','🧮','Hitung',['leader']],['page5','📊','Stok Kertas',['leader']],['page8','🧾','Serah Terima',['admin','leader']],['page6','🗂️','Master',['admin','leader']],['page7','📋','Log',['admin','leader']]]]
+        ['TIMBANGAN KERTAS', [['page1','📦','Timbang',['admin','leader']],['page2','📜','Riwayat',['admin','leader']],['page3','📝','Permintaan Kertas',['admin']],['page4','🏭','Antrian',['leader']],['page9','🧮','Hitung',['leader']],['page5','📊','Stok Kertas',['leader']],['page8','🧾','Serah Terima',['admin','leader']],['page6','🗂️','Master',['admin','leader']],['page7','📋','Log',['admin','leader']]]]
         ,['SISTEM', [['gp:users','👥','Pengaturan Akun',['admin']]]]
     ];
     const ROLE_LABEL = { admin: 'ADMIN', leader: 'LEADER MESIN', produksi: 'LEADER PRODUKSI', qc: 'LEADER QC' };
@@ -107,6 +107,12 @@
     async function rpc(name, args) {
         const { error } = await supabase.rpc(name, args);
         if (error) { alert('❌ ' + error.message); return false; }
+        return true;
+    }
+    /* Leader Mesin punya catatan timbang SENDIRI (tabel terpisah) supaya tidak bercampur dengan data utama Admin */
+    const TBLT = () => (user && user.role === 'leader') ? 'riwayat_timbang_leader' : 'riwayat_timbang';
+    function requireTimbang() {
+        if (!user || (user.role !== 'admin' && user.role !== 'leader')) { alert('⛔ Menu ini hanya untuk Admin Timbang / Leader Mesin'); return false; }
         return true;
     }
     function requireRole(role) {
@@ -223,6 +229,11 @@
         $('roleBadge').textContent = ROLE_LABEL[user.role] || '';
         $('roleBadge').style.background = ROLE_WARNA[user.role] || '#475569';
         $('mpImporBtn').style.display = user.role === 'admin' ? 'block' : 'none';
+        { const L = user.role === 'leader'; const h1 = document.querySelector('#page1 h1'), n1 = document.querySelector('#page1 .note'), h2 = document.querySelector('#page2 h2');
+          if (h1) h1.textContent = L ? '⚖️ TIMBANG (CATATAN LEADER)' : '⚖️ TIMBANG BOX';
+          if (n1 && L) n1.textContent = 'Timbang mandiri untuk Leader Mesin. Hasilnya tersimpan di riwayat Leader sendiri dan TIDAK masuk ke data utama / nota Admin. Bundles dibulatkan KE ATAS.';
+          if (h2) h2.textContent = L ? '📜 RIWAYAT TIMBANG LEADER' : '📜 RIWAYAT (CLOUD SUPABASE)';
+          if ($('kalibBtn')) $('kalibBtn').style.display = L ? 'none' : ''; }
         $('mpForm').style.display = user.gp ? 'none' : '';
         $('mpGpNote').style.display = user.gp ? '' : 'none';
         $('pinBtn').style.display = !HAS_T() ? 'none' : '';
@@ -246,7 +257,7 @@
         MENU.forEach(([g, items]) => {
             const ok = items.filter(menuAllowed);
             if (!ok.length) return;
-            html += `<div class="sbGroup">${g}</div>` + ok.map(it => `<div class="sbi" data-page="${it[0]}" data-label="${esc(it[2].toLowerCase())}"><span class="ic">${it[1]}</span><span class="lb">${esc(it[2])}</span></div>`).join('');
+            html += `<div class="sbGroup">${g}</div>` + ok.map(it => `<div class="sbi" data-page="${it[0]}" data-label="${esc(it[2].toLowerCase())}"><span class="ic">${it[1]}</span><span class="lb">${esc(user.role === 'leader' && it[0] === 'page1' ? 'Timbang (Catatan Leader)' : (user.role === 'leader' && it[0] === 'page2' ? 'Riwayat Timbang Leader' : it[2]))}</span></div>`).join('');
         });
         $('sbMenu').innerHTML = html;
         $('sbMenu').querySelectorAll('.sbi').forEach(t => t.onclick = () => { showPage(t.dataset.page); document.body.classList.remove('sbOpen'); });
@@ -379,8 +390,14 @@
 
     function pmLabel(d) { return `#${d.id} · ${d.no_pi} · ${d.brand} · ${d.jenis_kertas} · ${d.watermark} · ${d.size_kertas} · ${d.gsm}gsm · ${d.leaves}lv · ${d._box}/${d.box_siap} box${d.box_siap > 0 && d._box >= d.box_siap ? ' ✅' : ''}`; }
     async function loadPermintaanOptions() {
-        if (!user || user.role !== 'admin') return;
+        if (!user || (user.role !== 'admin' && user.role !== 'leader')) return;
         const sel = $('permintaanTerkait'), keep = sel.value;
+        if (user.role === 'leader') {   // Leader Mesin: hanya timbang mandiri (tanpa PI/permintaan), disimpan di tabel terpisah
+            permintaanTimbang = [];
+            sel.innerHTML = '<option value="CEPAT">⚡ Timbang mandiri (catatan Leader)</option>'; sel.value = 'CEPAT';
+            $('pmEmpty').className = 'hint'; $('pmEmpty').textContent = 'Catatan timbang Leader tersimpan terpisah, tidak masuk riwayat/nota utama Admin.';
+            onPermintaanChange(); return;
+        }
         const [a, n] = await Promise.all([
             supabase.from('permintaan').select('*').eq('status', 'Siap').order('id'),
             supabase.from('serah_terima').select('permintaan_id').in('status', ['Menunggu', 'Disepakati'])
@@ -406,7 +423,7 @@
     let progSeq = 0;
     async function renderProgres(r) {
         const seq = ++progSeq;
-        const { data } = await supabase.from('riwayat_timbang').select('id,jenis_box,jumlah_layer,berat_timbang_kg,jumlah_bundles').eq('permintaan_id', r.id).order('id');
+        const { data } = await supabase.from(TBLT()).select('id,jenis_box,jumlah_layer,berat_timbang_kg,jumlah_bundles').eq('permintaan_id', r.id).order('id');
         if (seq !== progSeq) return;
         const rows = data || [], tot = rows.reduce((a, x) => a + (x.jumlah_bundles || 0), 0), n = rows.length;
         const target = r.qty_minta, pct = target > 0 ? tot / target * 100 : 0, sisa = target - tot;
@@ -448,7 +465,7 @@
     };
 
     async function hitungSimpan() {
-        if (!requireRole('admin')) return;
+        if (!requireTimbang()) return;
         const cepat = $('permintaanTerkait').value === 'CEPAT';
         const pmId = cepat ? null : Number($('permintaanTerkait').value);
         let r = cepat ? { no_pi: $('qPi').value || '-', brand: ($('qBrand').value.trim().toUpperCase() || (findPI($('qPi').value) || {}).brand || '-'), jenis_kertas: $('qJenis').value, watermark: $('qWm').value, size_kertas: $('qSize').value, gsm: $('qGsm').value, leaves: $('qLeaves').value } : permintaanTimbang.find(d => d.id === pmId);
@@ -499,11 +516,11 @@
             permintaan_id: pmId, dibuat_oleh: user.nama
         };
         showStatus('⏳ Menyimpan ke cloud...', 'loading');
-        const { error } = await supabase.from('riwayat_timbang').insert([dataToSave]);
+        const { error } = await supabase.from(TBLT()).insert([dataToSave]);
         if (error) { showStatus('❌ Gagal: ' + error.message, 'error'); alert('Gagal simpan! ' + error.message); }
         else {
             showStatus(cepat ? `✅ Tersimpan (timbang cepat): ${bundlesBulat} bundle` : `✅ Box ke-${nBox + 1} tersimpan: ${bundlesBulat} bundle → total ${sudah + bundlesBulat} / ${r.qty_minta}${sudah + bundlesBulat >= r.qty_minta ? ' ✅ TARGET TERCAPAI' : ''}`, 'success');
-            catatLog('TIMBANG', `PI ${r.no_pi} ${size} ${gsm}gsm ${leaves}lv ${jenis} = ${bundlesBulat} bundle (timbang asli ${bundlesAsli} − ${pctB}%) ${cepat ? '(timbang cepat)' : '(permintaan #' + pmId + ')'}`);
+            catatLog('TIMBANG', `${user.role === 'leader' ? '[Leader] ' : ''}PI ${r.no_pi} ${size} ${gsm}gsm ${leaves}lv ${jenis} = ${bundlesBulat} bundle (timbang asli ${bundlesAsli} − ${pctB}%) ${cepat ? '(timbang cepat)' : '(permintaan #' + pmId + ')'}`);
             $('berat').value = ''; $('berat').focus();
             currentPage = 1; currentSearch = ""; $('searchInput').value = "";
             await loadPermintaanOptions();
@@ -543,9 +560,9 @@
 
     // ========== RIWAYAT ==========
     async function loadAllData() {
-        if (!user || user.role !== 'admin') return;
+        if (!user || (user.role !== 'admin' && user.role !== 'leader')) return;
         const { data, error } = await fetchAll(() => {
-            let q = supabase.from('riwayat_timbang').select('*').order('id', { ascending: false });
+            let q = supabase.from(TBLT()).select('*').order('id', { ascending: false });
             if (currentSearch) q = q.or(`no_po.ilike.%${currentSearch}%,brand.ilike.%${currentSearch}%`);
             return q;
         });
@@ -635,7 +652,7 @@
     }
     ['editBerat', 'editLayer', 'editBox', 'editJenis', 'editSize', 'editGsm', 'editLeaves'].forEach(id => { $(id).addEventListener('input', previewEdit); $(id).addEventListener('change', previewEdit); });
     function editData(id) {
-        if (!requireRole('admin')) return;
+        if (!requireTimbang()) return;
         const d = allDataCache.find(x => x.id === id); if (!d) return;
         currentEditId = id;
         $('editTanggal').value = formatDateForInput(d.tanggal);
@@ -659,10 +676,10 @@
         $('editModal').style.display = 'flex';
     }
     async function hapusSatuData(id) {
-        if (!requireRole('admin')) return;
+        if (!requireTimbang()) return;
         const d = allDataCache.find(x => x.id === id);
         if (!confirm("Hapus data ini?")) return;
-        const { error } = await supabase.from('riwayat_timbang').delete().eq('id', id);
+        const { error } = await supabase.from(TBLT()).delete().eq('id', id);
         if (error) alert("Gagal hapus: " + error.message);
         else {
             removeCheckedId(id);
@@ -689,7 +706,7 @@
             jumlah_bundles: r.bundles, bundles_desimal: r.des
         };
         if (!confirm(`Simpan perubahan?\nBundles: ${lama.jumlah_bundles} → ${r.bundles}\nBerat timbang: ${lama.berat_timbang_kg ?? '-'} → ${upd.berat_timbang_kg} kg`)) return;
-        const { error } = await supabase.from('riwayat_timbang').update(upd).eq('id', currentEditId);
+        const { error } = await supabase.from(TBLT()).update(upd).eq('id', currentEditId);
         if (error) alert("Gagal update: " + error.message);
         else {
             catatLog('EDIT_TIMBANG', `#${currentEditId}: PI ${lama.no_po}→${upd.no_po}, brand ${lama.brand}→${upd.brand}, berat ${lama.berat_timbang_kg}→${upd.berat_timbang_kg}, bundles ${lama.jumlah_bundles}→${upd.jumlah_bundles}, size ${lama.size_kertas}→${upd.size_kertas}, gsm ${lama.gsm}→${upd.gsm}, lv ${lama.leaves_per_bundle}→${upd.leaves_per_bundle}`);
@@ -699,11 +716,11 @@
     $('cariBtn').onclick = () => { currentSearch = $('searchInput').value.trim(); currentPage = 1; loadAllData(); };
     $('resetCariBtn').onclick = () => { currentSearch = ''; $('searchInput').value = ''; currentPage = 1; loadAllData(); };
     $('hapusSemuaBtn').onclick = async () => {
-        if (!requireRole('admin')) return;
+        if (!requireTimbang()) return;
         if (!confirm("⚠️ Hapus SEMUA data timbang dari cloud?")) return;
         const t = prompt('Ketik HAPUS (huruf besar) untuk memastikan:');
         if (t !== 'HAPUS') { alert('Dibatalkan'); return; }
-        const { error } = await supabase.from('riwayat_timbang').delete().neq('id', 0);
+        const { error } = await supabase.from(TBLT()).delete().neq('id', 0);
         if (error) alert("Gagal hapus: " + error.message);
         else { clearAllChecked(); catatLog('HAPUS_SEMUA_TIMBANG', 'Semua data timbang dihapus'); alert("✅ Semua data telah dihapus!"); loadAllData(); }
     };
@@ -717,7 +734,7 @@
 
     $('exportExcelBtn').onclick = async () => {
         const { data, error } = await fetchAll(() => {
-            let q = supabase.from('riwayat_timbang').select('*').order('id', { ascending: false });
+            let q = supabase.from(TBLT()).select('*').order('id', { ascending: false });
             if (currentSearch) q = q.or(`no_po.ilike.%${currentSearch}%,brand.ilike.%${currentSearch}%`);
             return q;
         });
@@ -754,7 +771,7 @@
         return `ST/${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(Math.floor(Math.random() * 1000)).padStart(3, '0')}`;
     }
     async function ambilData(metode, f) {
-        let title = "", q = supabase.from('riwayat_timbang').select('*').order('id', { ascending: true });
+        let title = "", q = supabase.from(TBLT()).select('*').order('id', { ascending: true });
         if (metode === 'pi') { if (!f.po) { alert("Masukkan No. PI!"); return null; } title = `NO. PI: ${f.po}`; q = q.eq('no_po', f.po); }
         else if (metode === 'brand') { if (!f.brand) { alert("Masukkan Brand!"); return null; } title = `BRAND: ${f.brand}`; q = q.eq('brand', f.brand); }
         else if (metode === 'tanggal') {
