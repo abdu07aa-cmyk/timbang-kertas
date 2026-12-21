@@ -445,11 +445,12 @@
     function onPermintaanChange() {
         const cepat = $('permintaanTerkait').value === 'CEPAT';
         $('quickBox').style.display = cepat ? 'block' : 'none';
-        if (cepat) { $('progCard').style.display = 'none'; $('boxForm').style.display = 'block'; $('specRingkas').style.display = 'none'; $('pmInfo').className = 'hint'; $('pmInfo').textContent = ''; $('goNotaBtn').style.display = 'none'; return; }
+        if (cepat) { renderBagiPanel(null); $('progCard').style.display = 'none'; $('boxForm').style.display = 'block'; $('specRingkas').style.display = 'none'; $('pmInfo').className = 'hint'; $('pmInfo').textContent = ''; $('goNotaBtn').style.display = 'none'; return; }
         const id = Number($('permintaanTerkait').value);
         const r = permintaanTimbang.find(d => d.id === id);
-        if (!r) { $('progCard').style.display = 'none'; $('boxForm').style.display = 'none'; $('specRingkas').style.display = 'none'; $('pmInfo').textContent = ''; $('hasilCard').style.display = 'none'; return; }
+        if (!r) { renderBagiPanel(null); $('progCard').style.display = 'none'; $('boxForm').style.display = 'none'; $('specRingkas').style.display = 'none'; $('pmInfo').textContent = ''; $('hasilCard').style.display = 'none'; return; }
         $('boxForm').style.display = 'block';
+        renderBagiPanel(r);
         $('specRingkas').style.display = 'block';
         $('specRingkas').innerHTML = `📄 <b>${esc(r.no_pi)}</b> · 🏷️ ${esc(tagBrand(r) || r.brand)}<br>🧻 <b>${esc(r.jenis_kertas)}</b> · 💧 ${esc(r.watermark)} · 📏 ${esc(r.size_kertas)} · ${r.gsm} gsm · ${r.leaves} leaves`;
         const sisa = r.qty_minta - r._timbang, semua = r.box_siap > 0 && r._box >= r.box_siap;
@@ -463,6 +464,49 @@
         await loadPermintaan();
         await aksiPermintaan('nota', id);
     };
+
+    // ===== BAGI 1 BOX KE BEBERAPA PI (spek kertas sama) =====
+    const kunciSpekPm = d => [d.jenis_kertas, d.watermark, d.size_kertas, d.gsm, d.leaves].join('¦');
+    function kandidatBagi(r) { return permintaanTimbang.filter(d => d.id !== r.id && kunciSpekPm(d) === kunciSpekPm(r)); }
+    function renderBagiPanel(r) {
+        let w = $('bagiBox');
+        if (!w) { w = document.createElement('div'); w.id = 'bagiBox'; w.style.cssText = 'margin-top:8px;padding:8px 10px;border:1.5px dashed #2563eb;border-radius:10px;background:#eff6ff;font-size:13px;display:none;'; $('hitungBtn').insertAdjacentElement('beforebegin', w); }
+        const k = r ? kandidatBagi(r) : [];
+        if (!k.length) { w.style.display = 'none'; w.innerHTML = ''; return; }
+        w.style.display = 'block';
+        w.innerHTML = `➗ <b>Bagi box ini ke PI lain</b> <span style="color:#64748b">(spek kertas sama)</span>` +
+            k.map(d => `<label style="display:block;margin-top:4px;font-weight:normal"><input type="checkbox" class="bagiCb" value="${d.id}" style="width:auto;margin-right:6px"> #${d.id} · ${esc(d.no_pi)} · ${esc(tagBrand(d) || d.brand)} · butuh ${Math.max(0, d.qty_minta - d._timbang).toLocaleString('id-ID')} bundle</label>`).join('') +
+            `<div class="hint" style="margin-top:4px">Centang PI yang ikut kebagian. Setelah box dihitung, Anda mengatur pembagian bundle per PI (boleh lebih dari permintaan).</div>`;
+    }
+    function bagiDefault(items, T) {
+        const n = items.length, butuh = items.map(x => x.need), sum = butuh.reduce((a, b) => a + b, 0);
+        let al;
+        if (sum <= T) { const ex = T - sum, e = Math.floor(ex / n); al = butuh.map(b => b + e); al[0] += ex - e * n; }
+        else { al = butuh.map(b => Math.floor(T * b / sum)); al[0] += T - al.reduce((a, b) => a + b, 0); }
+        return al;
+    }
+    function alokasiModal(items, T) {
+        return new Promise(res => {
+            const al = bagiDefault(items, T);
+            const ov = document.createElement('div');
+            ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:12px;';
+            ov.innerHTML = `<div style="background:#fff;border-radius:14px;padding:16px;max-width:520px;width:100%;max-height:90vh;overflow:auto;">
+                <h3 style="margin:0 0 6px">➗ Bagi box ke ${items.length} PI</h3>
+                <div style="font-size:13px;margin-bottom:8px">Hasil timbang box: <b>${T.toLocaleString('id-ID')} bundle</b>. Atur pembagiannya; total harus pas ${T.toLocaleString('id-ID')}.</div>
+                ${items.map((x, i) => `<div style="margin:6px 0;padding:6px;border:1px solid #e2e8f0;border-radius:8px"><div style="font-size:12px"><b>#${x.id} · ${esc(x.no_pi)}</b> · ${esc(x.brand)}<br>butuh ${x.need.toLocaleString('id-ID')} bundle</div><input type="number" class="alIn" data-i="${i}" min="0" step="1" value="${al[i]}" style="width:100%;margin-top:4px"></div>`).join('')}
+                <div id="alInfo" style="font-size:13px;margin:8px 0;font-weight:bold"></div>
+                <div style="display:flex;gap:8px"><button id="alOk" style="flex:1">✅ Simpan pembagian</button><button id="alBatal" style="flex:1;background:#64748b">Batal</button></div></div>`;
+            document.body.appendChild(ov);
+            const ins = [...ov.querySelectorAll('.alIn')];
+            const cek = () => { const v = ins.map(i => Math.max(0, parseInt(i.value) || 0)), t = v.reduce((a, b) => a + b, 0), d = T - t;
+                $('alInfo') && 0; const inf = ov.querySelector('#alInfo'); inf.className = d === 0 ? 'good' : 'bad';
+                inf.textContent = d === 0 ? `✅ Total pas ${T.toLocaleString('id-ID')}` : (d > 0 ? `Masih kurang dibagi ${d.toLocaleString('id-ID')} bundle` : `Kelebihan ${(-d).toLocaleString('id-ID')} bundle dari hasil timbang`);
+                ov.querySelector('#alOk').disabled = d !== 0; return v; };
+            ins.forEach(i => i.addEventListener('input', cek)); cek();
+            ov.querySelector('#alBatal').onclick = () => { ov.remove(); res(null); };
+            ov.querySelector('#alOk').onclick = () => { const v = cek(); ov.remove(); res(v); };
+        });
+    }
 
     async function hitungSimpan() {
         if (!requireTimbang()) return;
@@ -500,6 +544,31 @@
             !confirm(`⚠️ Leader menyiapkan ${r.box_siap} box dan ${nBox} box sudah ditimbang.\nIni akan menjadi box ke-${nBox + 1}. Yakin?`)) return;
         if (!cepat && sudah >= r.qty_minta &&
             !confirm(`⚠️ TARGET SUDAH TERCAPAI (${sudah} dari ${r.qty_minta} bundle).\nBox tambahan ini akan membuat hasil melebihi permintaan. Biasanya sudah tidak perlu menimbang lagi — langsung buat nota.\nTetap simpan box ini?`)) return;
+
+        // ---- bagi box ke PI lain? ----
+        const idBagi = cepat ? [] : [...document.querySelectorAll('.bagiCb:checked')].map(x => Number(x.value));
+        if (idBagi.length) {
+            const items = [r, ...idBagi.map(i => permintaanTimbang.find(d => d.id === i)).filter(Boolean)].map(d => ({ id: d.id, no_pi: d.no_pi, brand: tagBrand(d) || d.brand, need: Math.max(0, d.qty_minta - d._timbang), pm: d }));
+            const al = await alokasiModal(items, bundlesBulat);
+            if (!al) return;
+            $('beratBersih').innerHTML = beratBersih.toFixed(4);
+            $('jumlahBundles').innerHTML = bundlesBulat + ` <small style="font-size:.7em;color:#2563eb">(dibagi ${al.filter(x => x > 0).length} PI)</small>`;
+            $('hasilCard').style.display = 'block';
+            const rows = [];
+            items.forEach((x, i) => { if (al[i] <= 0) return; const sh = al[i] / bundlesBulat, d = x.pm;
+                rows.push({ tanggal: formatDateToDB($('tanggal').value), no_po: d.no_pi, brand: (tagBrand(d) || d.brand), size_kertas: d.size_kertas, gsm: parseInt(d.gsm), leaves_per_bundle: parseInt(d.leaves), jenis_kertas: d.jenis_kertas, watermark: d.watermark,
+                    jenis_box: boxType, jumlah_layer: Math.round(jumlahLayer * sh), berat_timbang_kg: Math.round(beratTimbang * sh * 100) / 100, berat_bersih_kg: beratBersih * sh,
+                    jumlah_bundles: al[i], bundles_desimal: bundlesDesimal * sh, permintaan_id: d.id, dibuat_oleh: user.nama }); });
+            showStatus('⏳ Menyimpan ke cloud...', 'loading');
+            const { error } = await supabase.from(TBLT()).insert(rows);
+            if (error) { showStatus('❌ Gagal: ' + error.message, 'error'); alert('Gagal simpan! ' + error.message); return; }
+            const ket = items.map((x, i) => al[i] > 0 ? `${x.no_pi}(#${x.id})=${al[i]}` : '').filter(Boolean).join(', ');
+            showStatus(`✅ 1 box (${bundlesBulat} bundle) dibagi: ${ket}`, 'success');
+            catatLog('TIMBANG_BAGI', `1 box ${bundlesBulat} bundle dibagi ke: ${ket}`);
+            $('berat').value = ''; $('berat').focus();
+            currentPage = 1; currentSearch = ""; $('searchInput').value = "";
+            await loadPermintaanOptions(); return;
+        }
 
         $('beratBersih').innerHTML = beratBersih.toFixed(4);
         $('jumlahBundles').innerHTML = bundlesBulat + (pctB > 0 ? ` <small style="font-size:.7em;color:#15803d">(timbang ${bundlesAsli} − ${pctB}%)</small>` : '');
