@@ -1123,7 +1123,10 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
             }
         }
         if (!m) {
-            const { error } = await supabase.rpc('simpan_pi_item', { p_no: normPI(String(h.no_pi).trim().split(/[\s(]/)[0]), p_brand: U(g.brand), p_tgl: h.tanggal, p_jenis: gKertas(g), p_wm: g.watermark || 'No WM', p_size: g.size, p_gsm: g.gsm, p_leaves: g.leaves, p_qty: poolQty(g), p_oleh: user.nama });
+            /* Timbangan menyimpan SATU brand per No. PI. Bila PI itu sudah ada di Timbangan, pakai brand yang tersimpan di sana
+               (brand sebenarnya dari item dibawa lewat tanda [Brand: X] di permintaan), supaya tidak ditolak "Brand tidak sama". */
+            const pmAda = piList.find(x => canon(x.no_pi) === canon(h.no_pi));
+            const { error } = await supabase.rpc('simpan_pi_item', { p_no: normPI(String(h.no_pi).trim().split(/[\s(]/)[0]), p_brand: pmAda ? pmAda.brand : U(g.brand), p_tgl: h.tanggal, p_jenis: gKertas(g), p_wm: g.watermark || 'No WM', p_size: g.size, p_gsm: g.gsm, p_leaves: g.leaves, p_qty: poolQty(g), p_oleh: user.nama });
             if (error && error.code !== '23505') { alert('❌ Gagal menyinkronkan PI ke Timbangan: ' + error.message); return null; }
             await loadMasterData(); m = mirrorItem(g);
             if (!m) { alert('❌ Item PI belum tersinkron ke Timbangan. Coba lagi.'); return null; }
@@ -1201,6 +1204,7 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
             try { i = await ensureMirror(g); } finally { busyKirim = false; $('pmKirimBtn').disabled = false; }
             if (!i) return;
             p = piList.find(x => x.id === i.pi_id);
+            if (!brandTag && p && U(p.brand) !== U(g.brand)) brandTag = '[Brand: ' + g.brand + '] ';   // brand item beda dari brand PI di Timbangan
         } else {
             p = piList.find(x => String(x.id) === $('pmPi').value);
             if (!p) { alert('Pilih No. PI terlebih dahulu'); return; }
