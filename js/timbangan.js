@@ -791,21 +791,29 @@
     function groupTablesHtml(data) {
         const grouped = {}; let gb = 0, gk = 0;
         for (const it of data) {
-            const po = it.no_po || "-";
+            /* kelompok = PI + brand + jenis + size + gsm + leaves, supaya 1 PI dengan beberapa jenis kertas tidak tercampur subtotalnya */
+            const po = [it.no_po || '-', it.brand || '-', it.jenis_kertas || '-', it.size_kertas || '-', it.gsm || '-', it.leaves_per_bundle || '-'].join('¦');
             (grouped[po] = grouped[po] || []).push(it);
             gb += (it.jumlah_bundles || 0); gk += (it.berat_timbang_kg || 0);
         }
         let html = '';
-        for (const [po, items] of Object.entries(grouped)) {
+        const rekap = [];
+        for (const [kunci, items] of Object.entries(grouped)) {
+            const po = kunci.split('¦')[0];
             const f = items[0]; let tb = 0, tk = 0, rows = '';
             items.forEach((it, i) => {
                 tb += (it.jumlah_bundles || 0); tk += (it.berat_timbang_kg || 0);
                 rows += `<tr><td>${i + 1}</td><td>${esc(formatTanggalIndonesia(it.tanggal))}</td><td>${esc(it.no_po || '-')}</td><td>${esc(it.brand || '-')}</td><td>${esc(it.jenis_kertas || '-')}</td><td>${esc(it.size_kertas || '-')}</td><td>${esc(it.gsm || '-')}</td><td>${esc(it.leaves_per_bundle || '-')}</td><td style="font-weight:bold">${(it.jumlah_bundles || 0).toLocaleString('id-ID')}</td><td>${(it.berat_timbang_kg || 0).toFixed(2)} kg</td></tr>`;
             });
+            rekap.push({ po, f, n: items.length, tb, tk });
             html += `<h3 style="margin:18px 0 5px;background:#e2e8f0;padding:5px;">📄 PI: ${esc(po)} | 🏷️ Brand: ${esc(f.brand || '-')} | 🧻 ${esc(f.jenis_kertas || '-')} | 📏 ${esc(f.size_kertas || '-')} | GSM: ${esc(f.gsm || '-')} | Leaves: ${esc(f.leaves_per_bundle || '-')}</h3>
             <table><thead><tr><th>No</th><th>Tanggal</th><th>PI</th><th>Brand</th><th>Jenis</th><th>Size</th><th>GSM</th><th>Leaves</th><th>Bundles</th><th>Berat</th></tr></thead><tbody>${rows}
             <tr class="total-row"><td colspan="8"><strong>TOTAL ${esc(po)}</strong></td><td><strong>${tb.toLocaleString('id-ID')}</strong></td><td><strong>${tk.toFixed(2)} kg</strong></td></tr>
             <tr class="total-row"><td colspan="8"><strong>RATA-RATA ${esc(po)}</strong></td><td><strong>${Math.round(tb / items.length).toLocaleString('id-ID')}/box</strong></td><td><strong>${(tk / items.length).toFixed(2)} kg/box</strong></td></tr></tbody></table>`;
+        }
+        if (rekap.length > 1) {
+            html += `<h3 style="margin:20px 0 5px;">📊 REKAP PER JENIS KERTAS</h3><table><thead><tr><th>No</th><th>PI</th><th>Brand</th><th>Jenis</th><th>Size</th><th>GSM</th><th>Leaves</th><th>Box</th><th>Bundles</th><th>Berat</th></tr></thead><tbody>` +
+                rekap.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.po)}</td><td>${esc(r.f.brand || '-')}</td><td>${esc(r.f.jenis_kertas || '-')}</td><td>${esc(r.f.size_kertas || '-')}</td><td>${esc(r.f.gsm || '-')}</td><td>${esc(r.f.leaves_per_bundle || '-')}</td><td>${r.n}</td><td><b>${r.tb.toLocaleString('id-ID')}</b></td><td>${r.tk.toFixed(2)} kg</td></tr>`).join('') + `</tbody></table>`;
         }
         html += `<table style="width:50%;float:right;margin-top:10px;"><tr class="total-row"><td><strong>📦 GRAND TOTAL BUNDLES</strong></td><td><strong>${gb.toLocaleString('id-ID')} bundles</strong></td></tr><tr class="total-row"><td><strong>⚖️ GRAND TOTAL BERAT</strong></td><td><strong>${gk.toFixed(2)} kg</strong></td></tr></table><div style="clear:both"></div>`;
         return html;
