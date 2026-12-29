@@ -2080,8 +2080,10 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
         const d = document.createElement('div'); d.className = 'toast';
         d.innerHTML = `<b>${esc(n.judul)}</b>${esc(n.isi || '')}`;
         d.onclick = () => { d.remove(); gotoNotif(n); };
-        $('toastBox').appendChild(d);
-        setTimeout(() => d.remove(), 8000);
+        const box = $('toastBox'); while (box.children.length >= 2) box.firstChild.remove();   // maksimal 2 tampil sekaligus
+        box.appendChild(d);
+        const lama = (n.isi && String(n.isi).length > 40) ? 5000 : 3500;
+        setTimeout(() => { d.style.transition = 'opacity .3s'; d.style.opacity = '0'; setTimeout(() => d.remove(), 320); }, lama);
         try { if ('Notification' in window && Notification.permission === 'granted') new Notification(n.judul, { body: n.isi || '' }); } catch (e) {}
     }
     function gotoNotif(n) {
@@ -2103,13 +2105,15 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
         const maks = Math.max(0, ...notifRows.map(n => n.id));
         if (notifRows.some(n => n.baru)) { await supabase.rpc('notif_tandai_baca', { p_nama: user.nama, p_id: maks }); $('bellBadge').style.display = 'none'; }
     };
+    let masterTerakhir = 0;
+    const masterBoleh = () => { const n = Date.now(); if (n - masterTerakhir < 120000) return false; masterTerakhir = n; return true; };   // data master berat: maks. tiap 2 menit
     function refreshActive() {
-        if (!user || $('dlgModal').style.display === 'flex') return;
+        if (!user || document.hidden || $('dlgModal').style.display === 'flex') return;
         const act = document.querySelector('.page.active-page'); if (!act) return;
         if (act.id === 'page1') loadPermintaanOptions();
-        else if (act.id === 'page3' || act.id === 'page4') { loadMasterData(); loadPermintaan(); }
-        else if (act.id === 'page5') { loadStok(); loadMasterData(); }
-        else if (act.id === 'page6') loadMasterData();
+        else if (act.id === 'page3' || act.id === 'page4') { if (masterBoleh()) loadMasterData(); loadPermintaan(); }
+        else if (act.id === 'page5') { loadStok(); if (masterBoleh()) loadMasterData(); }
+        else if (act.id === 'page6') { if (masterBoleh()) loadMasterData(); }
         else if (act.id === 'page8') loadSerahTerima();
     }
     async function updateTabBadges() {
@@ -2131,7 +2135,7 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
         });
     }
     async function pollNotif() {
-        if (!user || polling) return;
+        if (!user || polling || document.hidden) return;   // tab/aplikasi di latar belakang: tidak perlu polling
         polling = true;
         try {
             const { data, error } = await supabase.rpc('notif_daftar', { p_nama: user.nama, p_limit: 30 });
@@ -2156,12 +2160,12 @@ Setelah itu semua item PI yang memuat kata "${nm}" ikut tampil di Permintaan Ker
     }
     function startNotif() {
         notifSeen = null; clearInterval(notifTimer);
-        pollNotif(); notifTimer = setInterval(pollNotif, 10000);
+        pollNotif(); notifTimer = setInterval(pollNotif, 20000);
     }
     document.addEventListener('visibilitychange', () => { if (!document.hidden) pollNotif(); });
 
     // ========== REFRESH OTOMATIS (agar Leader & Admin saling melihat data terbaru) ==========
-    setInterval(() => { if (!user || document.hidden) return; refreshActive(); }, 15000);
+    setInterval(() => { if (!user || document.hidden) return; refreshActive(); }, 30000);
 
     // ========== MULAI ==========
     (async function init() {
