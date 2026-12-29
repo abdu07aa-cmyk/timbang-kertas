@@ -1,1077 +1,623 @@
-/* Modul Gudang: masuk */
-(function(){
-const sb = window.sbG, GP = window.GP;
-function showToast(m,t){ GP.toast(m,t); }
-function addLog(a,d){ return GP.log(a,d); }
-const NS = GP.mods.masuk = {};
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>The Rolling Paper - Supply Material</title>
+    <meta name="theme-color" content="#1e3a8a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Timbang Kertas">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <link rel="icon" type="image/png" sizes="32x32" href="assets/gambar-1.png">
+    <link rel="apple-touch-icon" href="assets/gambar-2.png">
+    <link rel="manifest" href="manifest.json">
+    <link rel="stylesheet" href="css/app.css?v=9.63">
+<link rel="stylesheet" href="css/layout.css?v=9.63">
+<link rel="stylesheet" href="css/gudang/bersama.css?v=9.63">
+<link rel="stylesheet" href="css/gudang/qc.css?v=9.63">
+<link rel="stylesheet" href="css/gudang/diecut.css?v=9.63">
+<link rel="stylesheet" href="css/gudang/dash.css?v=9.63">
+<link rel="stylesheet" href="css/gudang/perm.css?v=9.63">
+<link rel="stylesheet" href="css/gudang/pi.css?v=9.63">
+<link rel="stylesheet" href="css/gudang/masuk.css?v=9.63">
+<link rel="stylesheet" href="css/gudang/hasil.css?v=9.63">
+<link rel="stylesheet" href="css/gudang/ret.css?v=9.63">
+<link rel="stylesheet" href="css/gudang/usr.css?v=9.63">
+</head>
+<body>
+<div id="loginOverlay">
+    <div id="loginBox">
+        <img src="assets/gambar-3.png" alt="Logo" width="88" height="88" style="display:block;margin:0 auto 10px;border-radius:20px;box-shadow:0 4px 12px rgba(30,58,138,.35);">
+        <h1>THE ROLLING PAPER</h1>
+        <p style="text-align:center;font-size:.8rem;color:#475569;margin:6px 0 10px;">Silakan masuk sesuai peran Anda</p>
+        <div id="loginEmailBox">
+            <label>📧 Email</label>
+            <input type="email" id="loginEmail" autocomplete="username" placeholder="email@perusahaan.com">
+            <label>🔑 Password</label>
+            <input type="password" id="loginPass" autocomplete="current-password" placeholder="Password">
+            <button id="loginEmailBtn">Masuk</button>
+            <a class="loginlink" id="toPinLogin">Masuk dengan PIN (hanya menu Timbangan Kertas)</a>
+        </div>
+        <div id="loginPinBox" style="display:none">
+        <label>👤 Pengguna</label>
+        <select id="loginUser"></select>
+        <label>🔑 PIN</label>
+        <input type="password" id="loginPin" inputmode="numeric" autocomplete="off" placeholder="Masukkan PIN">
+        <button id="loginBtn">Masuk</button>
+        
+            <a class="loginlink" id="toEmailLogin">← Kembali masuk dengan email</a>
+        </div>
+        <div id="loginMsg" class="status"></div>
+    </div>
+</div>
 
-        async function loadPiList() {
-            const { data: headers } = await sb.from('pi_header').select('*').eq('is_archived', false).order('created_at', { ascending: false });
-            let options = '<option value="">-- Pilih No PI --</option>';
-            if (headers) {
-                for (const h of headers) {
-                    options += `<option value="${h.id}">${h.no_pi} - ${h.tanggal}</option>`;
-                }
-            }
-            document.getElementById('pi_select').innerHTML = options;
-        }
-        
-        // ============================================================
-        // TOGGLE BENTUK BARANG (SHEET/PCS) - UNTUK SINKRON KE MATERIAL TRACKING
-        // ============================================================
-        function toggleBentukMasuk() {
-            const bentuk = document.querySelector('input[name="bentuk_masuk"]:checked');
-            if (!bentuk) return;
-            const value = bentuk.value;
-            const labelQty = document.getElementById('labelQtyMasuk');
-            const qtyInput = document.getElementById('qty_masuk');
-            const upRow = document.getElementById('upSheetRow');
-            const upInput = document.getElementById('up_per_sheet_masuk');
-            if (!labelQty || !qtyInput || !upRow || !upInput) return;
-            
-            if (value === 'sheet') {
-                labelQty.textContent = 'Jumlah Masuk (Sheet) — bahan mentah, tidak menambah stok';
-                qtyInput.placeholder = 'Jumlah sheet masuk';
-                upRow.style.display = 'block';
-                upInput.required = true;
-            } else {
-                labelQty.textContent = 'Jumlah Masuk (Pcs)';
-                qtyInput.placeholder = 'Jumlah pcs masuk';
-                upRow.style.display = 'none';
-                upInput.value = 1;
-                upInput.required = false;
-            }
-            hitungTotalPcsMasuk();
-        }
-        
-        function hitungTotalPcsMasuk() {
-            const bentuk = document.querySelector('input[name="bentuk_masuk"]:checked');
-            const value = bentuk ? bentuk.value : 'sheet';
-            const qty = parseInt(document.getElementById('qty_masuk')?.value) || 0;
-            const up = parseInt(document.getElementById('up_per_sheet_masuk')?.value) || 1;
-            const totalPcs = value === 'sheet' ? (qty * up) : qty;
-            const textEl = document.getElementById('totalPcsMasukText');
-            if (textEl) {
-                textEl.textContent = value === 'sheet'
-                    ? `${qty} Sheet × ${up} = ${totalPcs.toLocaleString()} Pcs`
-                    : `${totalPcs.toLocaleString()} Pcs`;
-            }
-            return totalPcs;
-        }
-        
-        async function onPiChange() {
-            try { loadRiwayatSemua(); } catch (e) {}
-            const piId = document.getElementById('pi_select').value;
-            const itemSelect = document.getElementById('item_select');
-            
-            if (!piId) {
-                itemSelect.innerHTML = '<option value="">-- Pilih PI dulu --</option>';
-                document.getElementById('historyList').innerHTML = '<div class="info-text">Pilih PI dan item untuk melihat histori</div>';
-                document.getElementById('stokPendukungInfo').innerHTML = '';
-                document.getElementById('stokPendukungList').innerHTML = '';
-                return;
-            }
-            
-            const { data: details } = await sb.from('pi_detail').select('*').eq('pi_id', parseInt(piId)).order('id', { ascending: true });
-            
-            let options = '<option value="">-- Pilih Item --</option>';
-            for (const item of details) {
-                options += `<option value="${item.id}">
-                    ${item.brand} | ${item.jenis} | Paper:${item.paper || '-'} | Size:${item.size || '-'} | Qty PI: ${item.qty_pi}
-                </option>`;
-            }
-            itemSelect.innerHTML = options;
-        }
-        
-        async function onItemChange() {
-            try { loadRiwayatSemua(); } catch (e) {}
-            const itemId = document.getElementById('item_select').value;
-            if (!itemId) {
-                document.getElementById('historyList').innerHTML = '<div class="info-text">Pilih item untuk melihat histori</div>';
-                document.getElementById('stokPendukungInfo').innerHTML = '';
-                document.getElementById('stokPendukungList').innerHTML = '';
-                return;
-            }
-            
-            const { data: item } = await sb.from('pi_detail').select('*, pi_header(no_pi)').eq('id', parseInt(itemId)).single();
-            
-            // ===== LOGIKA PENCARIAN STOK =====
-            let stokPendukung = [];
-            let isGeneralStock = false;
-            
-            // STEP 1: Cari yang SAMA PERSIS (Brand + Jenis) dengan stok > 0
-            if (item.brand && item.jenis) {
-                const { data: exactMatch } = await sb.from('stok_pendukung')
-                    .select('*')
-                    .ilike('brand', String(item.brand).replace(/[\\%_]/g, '\\$&'))
-                    .ilike('jenis', String(item.jenis).replace(/[\\%_]/g, '\\$&'))
-                    .gt('stok', 0)  // Hanya stok > 0
-                    .order('stok', { ascending: false });
-                
-                if (exactMatch && exactMatch.length > 0) {
-                    stokPendukung = exactMatch;
-                }
-            }
-            
-            // STEP 2: Jika tidak ada yang sama persis, cari GENERAL STOCK
-            if (stokPendukung.length === 0 && item.jenis) {
-                const { data: generalStock } = await sb.from('stok_pendukung')
-                    .select('*')
-                    .ilike('brand', 'GENERAL')
-                    .ilike('jenis', String(item.jenis).replace(/[\\%_]/g, '\\$&'))
-                    .gt('stok', 0)  // Hanya stok > 0
-                    .order('stok', { ascending: false });
-                
-                if (generalStock && generalStock.length > 0) {
-                    stokPendukung = generalStock;
-                    isGeneralStock = true;
-                }
-            }
-            
-            // Tampilkan daftar stok pendukung
-            let listHtml = '';
-            if (stokPendukung.length > 0) {
-                const titleText = isGeneralStock ? '🟡 STOK UMUM (GENERAL)' : '📦 STOK PENDUKUNG TERSEDIA';
-                
-                listHtml = `<div class="card" style="background:#f0fdf4;border:2px solid #86efac;">
-                    <div class="card-title" style="font-size:14px;">
-                        ${titleText}
-                        <span style="font-size:12px;color:#64748b;font-weight:normal;">
-                            ${item.brand || '-'} - ${item.jenis}
-                            ${isGeneralStock ? ' <span class="badge-general">GENERAL</span>' : ''}
-                        </span>
-                    </div>`;
-                
-                for (const sp of stokPendukung) {
-                    const kebutuhan = item.qty_pi;
-                    const stokTersedia = sp.stok;
-                    let status = stokTersedia >= kebutuhan ? '✅ Cukup' : '⚠️ Kurang';
-                    let statusColor = stokTersedia >= kebutuhan ? '#10b981' : '#ef4444';
-                    const isGeneral = sp.brand === 'GENERAL';
-                    
-                    listHtml += `
-                        <div class="stok-pendukung-item">
-                            <div class="info">
-                                <strong>${sp.brand || '-'}</strong> - ${sp.jenis || '-'}
-                                ${isGeneral ? ' <span class="badge-general">GENERAL</span>' : ''}
-                                <br>
-                                <span style="font-size:11px;color:#64748b;">
-                                    Size: ${sp.size || '-'} | Papers: ${sp.papers || '-'} | Stok: <b style="color:${statusColor};">${sp.stok}</b> | Min: ${sp.stok_minimum || 0}
-                                    ${sp.lokasi ? ' | Box: ' + sp.lokasi : ''}
-                                    <br>Kebutuhan PI: <b>${kebutuhan}</b> - ${status}
-                                </span>
-                            </div>
-                            <div class="actions">
-                                <input type="number" id="ambil_qty_${sp.id}" value="${Math.min(stokTersedia, kebutuhan)}" min="1" max="${stokTersedia}" style="width:70px;">
-                                <button class="btn-ambil" onclick="GP.mods.masuk.ambilDariStokPendukung(${sp.id}, ${itemId})">📥 Ambil</button>
-                            </div>
-                        </div>
-                    `;
-                }
-                listHtml += `</div>`;
-            } else {
-                listHtml = `
-                    <div class="stok-info" style="background:#fef3c7;color:#92400e;border:1px solid #f59e0b;">
-                        ⚠️ TIDAK ADA STOK PENDUKUNG UNTUK:<br>
-                        <strong>Brand: ${item.brand || '-'}</strong><br>
-                        <strong>Jenis: ${item.jenis || '-'}</strong>
-                        <br><br>
-                        <span style="font-size:11px;">💡 Tips: Pastikan stok tersedia di tabel Stok Pendukung</span>
-                    </div>
-                `;
-            }
-            document.getElementById('stokPendukungList').innerHTML = listHtml;
-            
-            // ===== INFO STOK PENDUKUNG (SUMMARY) =====
-            let stokHtml = '';
-            if (stokPendukung.length > 0) {
-                let totalStok = 0;
-                for (const sp of stokPendukung) {
-                    totalStok += sp.stok;
-                }
-                
-                stokHtml = `
-                    <div class="stok-info" style="background:#d1fae5;border:1px solid #10b981;">
-                        <strong>✅ STOK TERSEDIA:</strong><br>
-                        ${isGeneralStock ? '🟡 Stok Umum (GENERAL)' : '📌 Stok Khusus Brand'}
-                        ${!isGeneralStock ? 'Brand: ' + item.brand : ''}
-                        <br>
-                        Jenis: ${item.jenis}<br>
-                        Total Stok: <b style="color:#10b981;font-size:16px;">${totalStok}</b><br>
-                        Kebutuhan PI: ${item.qty_pi}
-                        ${totalStok >= item.qty_pi ? ' ✅ <span style="color:#10b981;">Stok mencukupi</span>' : ' ⚠️ <span style="color:#ef4444;">Stok kurang!</span>'}
-                    </div>
-                `;
-            } else {
-                stokHtml = `
-                    <div class="stok-info" style="background:#fef3c7;border:1px solid #f59e0b;">
-                        ⚠️ Stok pendukung untuk <strong>${item.brand} - ${item.jenis}</strong> tidak tersedia.
-                        <br><span style="font-size:11px;">Cek ketersediaan di tabel Stok Pendukung.</span>
-                    </div>
-                `;
-            }
-            document.getElementById('stokPendukungInfo').innerHTML = stokHtml;
-            
-            // Refresh histori
-            filterHistory(itemId);
-        }
-        
-        let currentItemId = null;
-        
-        async function filterHistory(itemId) {
-            if (!itemId) return;
-            currentItemId = itemId;
-            
-            const tglAwal = document.getElementById('filter_tgl_awal').value;
-            const tglAkhir = document.getElementById('filter_tgl_akhir').value;
-            
-            let query = sb.from('barang_masuk').select('*').eq('detail_id', parseInt(itemId)).order('tanggal', { ascending: false }).order('id', { ascending: false });
-            
-            if (tglAwal) query = query.gte('tanggal', tglAwal);
-            if (tglAkhir) query = query.lte('tanggal', tglAkhir);
-            
-            const { data: history } = await query;
-            
-            const { data: item } = await sb.from('pi_detail').select('*, pi_header(no_pi)').eq('id', parseInt(itemId)).single();
-            
-            if (!history || history.length === 0) {
-                document.getElementById('historyList').innerHTML = '<div class="info-text">Belum ada histori barang masuk untuk periode ini</div>';
-                return;
-            }
-            
-            let totalMasuk = 0;
-            history.forEach(h => { if (!String(h.keterangan||'').startsWith('[📄')) totalMasuk += h.qty; });
-            
-            let html = `
-                <div class="info-text" style="margin-bottom:15px;padding:10px;background:#e0f2fe;border-radius:8px">
-                    <strong>📄 Informasi Item:</strong><br>
-                    No PI: ${item.pi_header.no_pi}<br>
-                    Brand: ${item.brand}<br>
-                    Jenis: ${item.jenis}<br>
-                    Paper: ${item.paper || '-'}<br>
-                    Size: ${item.size || '-'}<br>
-                    Qty PI: ${item.qty_pi}<br>
-                    📊 Total Masuk ke stok (periode): <strong style="color:#10b981">${totalMasuk}</strong> | Jumlah Transaksi: ${history.length}
+<div id="toastBox"></div>
+
+<aside id="sidebar">
+    <div class="sbHead"><b>THE ROLLING PAPER</b><small>Supply Material &amp; Timbangan</small></div>
+    <input id="sbSearch" placeholder="🔍 Cari menu...">
+    <div id="sbMenu"></div>
+</aside>
+<div id="sbOverlay"></div>
+<div class="container" id="mainContainer">
+    <div class="userbar" id="userBar">
+        <span><button class="mini" id="menuBtn" style="margin-right:6px;">☰</button><span class="who" id="userInfo"></span><span class="rolebadge" id="roleBadge"></span></span>
+        <span style="display:flex;gap:6px;">
+            <button class="mini" id="bellBtn" style="background:#f59e0b;position:relative;">🔔<span class="badge-n" id="bellBadge" style="display:none">0</span></button>
+            <button class="mini" id="pinBtn" style="background:#64748b;">🔑 PIN</button>
+            <button class="mini" id="logoutBtn" style="background:#ef4444;">🚪 Keluar</button>
+        </span>
+    </div>
+    <div class="tab-bar" id="tabBar" style="display:none"></div>
+    <div id="gpHost"></div>
+
+    <!-- ===== PAGE 1: TIMBANG (Admin) ===== -->
+    <div id="page1" class="page">
+        <div class="card">
+            <h1>⚖️ TIMBANG BOX</h1>
+            <div class="note">Pilih permintaan yang sudah disiapkan Leader. Setelah tiap box disimpan, progres menuju target permintaan tampil di bawah. Bundles dibulatkan KE ATAS.</div>
+
+            <label>📋 Permintaan yang siap ditimbang</label>
+            <select id="permintaanTerkait"><option value="">— pilih permintaan —</option></select>
+            <div id="pmEmpty" class="hint"></div>
+            <div id="specRingkas" class="hint ok" style="display:none;font-size:.82rem;margin-top:10px;line-height:1.5;"></div>
+            <div id="pmInfo" class="hint"></div>
+
+            <div id="quickBox" style="display:none">
+                <div class="hint warn" style="line-height:1.5;margin-top:10px;">⚡ Mode cepat: tanpa PI/permintaan, tidak memengaruhi stok & nota. Hasil tetap masuk Riwayat.</div>
+                <label>📄 No. PI (opsional)</label><select id="qPi"></select>
+                <label>🏷️ Brand (opsional)</label><input type="text" id="qBrand" list="brandList" autocomplete="off" placeholder="Kosongkan jika tidak ada">
+                <label>🧻 Jenis Kertas</label><select id="qJenis"></select>
+                <label>💧 Watermark</label><select id="qWm"></select>
+                <label>📏 Size Kertas</label><select id="qSize"></select>
+                <div class="row-2">
+                    <div><label>📄 GSM</label><select id="qGsm"></select></div>
+                    <div><label>📑 Leaves/Bundle</label><select id="qLeaves"></select></div>
                 </div>
-                <div class="table-wrapper">
-                    <table style="width:100%">
-                        <thead>
-                            <tr><th>Tanggal</th><th>Qty</th><th>Keterangan</th><th>Aksi</th></tr>
-                        </thead>
-                        <tbody>`;
-            
-            for (const h of history) {
-                html += `<tr>
-                    <td>${h.tanggal}</td>
-                    <td>${String(h.keterangan||'').startsWith('[📄') ? '<span style="font-weight:bold;color:#64748b">'+h.qty+'</span><br><span style="font-size:10px;background:#e2e8f0;color:#475569;border-radius:8px;padding:1px 6px">bahan mentah · tidak masuk stok</span>' : '<span style="font-weight:bold;color:#10b981">+'+h.qty+'</span>'}</td>
-                    <td>${h.keterangan || '-'}</td>
-                    <td style="white-space:nowrap"><button class="btn-edit" onclick="GP.mods.masuk.editMasuk(${h.id})">✏️ Edit</button> <button class="btn-hapus" onclick="GP.mods.masuk.hapusHistory(${h.id}, ${itemId})">Hapus</button></td>
-                </tr>`;
-            }
-            
-            html += `</tbody></table></div>`;
-            document.getElementById('historyList').innerHTML = html;
-        }
-        
-        async function hapusHistory(id, itemId) {
-            const { data: row } = await sb.from('barang_masuk').select('*').eq('id', id).single();
-            if (!row) { alert('Data histori tidak ditemukan!'); return; }
-            
-            const dariStokPendukung = (row.keterangan || '').startsWith('Ambil dari stok pendukung');
-            
-            // ===== KASUS 1: histori biasa (bukan dari Stok Pendukung) =====
-            if (!dariStokPendukung) {
-                if (!confirm('Yakin ingin menghapus histori ini?')) return;
-                const { error } = await sb.from('barang_masuk').delete().eq('id', id);
-                if (error) { alert('Gagal menghapus: ' + error.message); return; }
-                await addLog('HAPUS HISTORI', `Menghapus histori barang masuk ID ${id} · ${row.qty} pcs · ${row.tanggal} · ${row.keterangan || '-'} |${JSON.stringify(row)}`);
-                await hapusTrackingTerkait(row);
-                alert('Histori berhasil dihapus');
-                await onItemChange();
-                return;
-            }
-            
-            // ===== KASUS 2: histori hasil "Ambil dari Stok Pendukung" → stok dikembalikan =====
-            const { data: detailItem } = await sb.from('pi_detail').select('*, pi_header(no_pi)').eq('id', row.detail_id).single();
-            const noPi = detailItem?.pi_header?.no_pi || '-';
-            
-            // Cari catatan pengambilan asli di histori stok pendukung (untuk tahu stok mana yang harus dikembalikan)
-            const { data: caris } = await sb.from('histori_stok_pendukung')
-                .select('*')
-                .eq('jenis', 'KELUAR')
-                .eq('qty', row.qty)
-                .eq('keterangan', `Diambil untuk PI ${noPi} - ${detailItem?.brand} ${detailItem?.jenis}`)
-                .order('id', { ascending: false })
-                .limit(1);
-            const asal = caris && caris.length > 0 ? caris[0] : null;
-            
-            let stokAsal = null;
-            if (asal) {
-                const { data: sp } = await sb.from('stok_pendukung').select('*').eq('id', asal.stok_pendukung_id).single();
-                stokAsal = sp;
-            }
-            
-            if (!stokAsal) {
-                if (!confirm(`Histori ini berasal dari Stok Pendukung, tapi stok asalnya tidak ditemukan otomatis.\n\nJika dihapus, ${row.qty} TIDAK akan kembali ke Stok Pendukung otomatis (harus ditambah manual di menu Stok Pendukung).\n\nTetap hapus?`)) return;
-                const { error } = await sb.from('barang_masuk').delete().eq('id', id);
-                if (error) { alert('Gagal menghapus: ' + error.message); return; }
-                await addLog('HAPUS HISTORI', `Menghapus histori barang masuk ID ${id} (dari stok pendukung, stok TIDAK dikembalikan otomatis)`);
-                alert('Histori dihapus. Ingat: stok belum dikembalikan otomatis.');
-                await onItemChange();
-                return;
-            }
-            
-            const namaStok = `${stokAsal.brand || 'GENERAL'} - ${stokAsal.jenis}`;
-            if (!confirm(`Hapus histori ini dan KEMBALIKAN ${row.qty} ke Stok Pendukung "${namaStok}"?\n\nStok sekarang: ${stokAsal.stok} → menjadi ${stokAsal.stok + row.qty}`)) return;
-            
-            const { data: { user } } = await sb.auth.getUser();
-            
-            const { error: delErr } = await sb.from('barang_masuk').delete().eq('id', id);
-            if (delErr) { alert('Gagal menghapus: ' + delErr.message); return; }
-            
-            // Baca stok terbaru lalu tambahkan kembali
-            const { data: spTerbaru } = await sb.from('stok_pendukung').select('stok').eq('id', stokAsal.id).single();
-            const stokBaru = (spTerbaru?.stok ?? stokAsal.stok) + row.qty;
-            const { error: updErr } = await sb.from('stok_pendukung').update({ stok: stokBaru }).eq('id', stokAsal.id);
-            if (updErr) {
-                alert('Histori sudah dihapus, tapi GAGAL mengembalikan stok: ' + updErr.message + '\nTambahkan ' + row.qty + ' manual di menu Stok Pendukung.');
-                return;
-            }
-            
-            await sb.from('histori_stok_pendukung').insert([{
-                stok_pendukung_id: stokAsal.id,
-                jenis: 'MASUK',
-                qty: row.qty,
-                keterangan: `Dikembalikan (batal ambil untuk PI ${noPi} - ${detailItem?.brand} ${detailItem?.jenis})`,
-                created_by: user.email
-            }]);
-            
-            await addLog('BATAL AMBIL STOK PENDUKUNG', `${user.email} membatalkan pengambilan ${row.qty} dari ${namaStok} untuk PI ${noPi}, stok dikembalikan`);
-            alert(`✅ Histori dihapus dan ${row.qty} dikembalikan ke Stok Pendukung.\nStok ${namaStok} sekarang: ${stokBaru}`);
-            await onItemChange();
-        }
-        
-        async function simpanMasuk() {
-            if (simpanBusy) return; simpanBusy = true;
-            try { await simpanMasuk_(); } finally { simpanBusy = false; }
-        }
-        async function simpanMasuk_() {
-            const piId = document.getElementById('pi_select').value;
-            const itemId = document.getElementById('item_select').value;
-            const qtyInputRaw = document.getElementById('qty_masuk').value;
-            const tanggal = document.getElementById('tanggal_masuk').value;
-            const keterangan = document.getElementById('keterangan').value;
-            const supplier = document.getElementById('supplier_masuk')?.value?.trim() || '';
-            const suratJalan = document.getElementById('surat_jalan_masuk')?.value?.trim() || '';
-            const bentukEl = document.querySelector('input[name="bentuk_masuk"]:checked');
-            const bentuk = bentukEl ? bentukEl.value : 'sheet';
-            const upPerSheet = parseInt(document.getElementById('up_per_sheet_masuk')?.value) || 1;
-            
-            if (!piId || !itemId || !qtyInputRaw || !tanggal) {
-                document.getElementById('msgTransaksi').innerHTML = '<div class="alert alert-error">Pilih PI, Item, isi Qty dan Tanggal!</div>';
-                return;
-            }
-            
-            const qtyInput = parseInt(qtyInputRaw);
-            if (qtyInput <= 0) {
-                document.getElementById('msgTransaksi').innerHTML = '<div class="alert alert-error">Qty harus lebih dari 0!</div>';
-                return;
-            }
-            if (bentuk === 'sheet' && upPerSheet < 1) {
-                document.getElementById('msgTransaksi').innerHTML = '<div class="alert alert-error">Up/Sheet harus lebih dari 0!</div>';
-                return;
-            }
-            
-            // Total dalam PCS - inilah yang disimpan ke barang_masuk (konsisten dengan Dashboard & Stok Gudang)
-            const totalPcs = bentuk === 'sheet' ? (qtyInput * upPerSheet) : qtyInput;
-            
-            // Catatan asal satuan, otomatis ditempel ke keterangan biar kelihatan di histori
-            const asalSatuan = bentuk === 'sheet'
-                ? `[📄 ${qtyInput} Sheet × ${upPerSheet} Up]`
-                : `[📦 ${qtyInput} Pcs langsung]`;
-            const keteranganFinal = keterangan ? `${asalSatuan} ${keterangan}` : asalSatuan;
-            
-            const { data: { user } } = await sb.auth.getUser();
-            const { data: item } = await sb.from('pi_detail').select('*, pi_header(no_pi)').eq('id', parseInt(itemId)).single();
-            const noPi = item?.pi_header?.no_pi || '-';
-            const itemInfo = `${noPi} - ${item?.brand} - ${item?.jenis}`;
-            
-            { const { data: dup } = await sb.from('barang_masuk').select('id').eq('detail_id', parseInt(itemId)).eq('tanggal', tanggal).eq('qty', totalPcs).limit(1);
-              if (dup && dup.length && !confirm('Sudah ada input yang sama (item, tanggal, dan jumlah sama: ' + totalPcs + ' pcs).\n\nTetap simpan lagi? Kalau ini terinput dobel, pilih Batal.')) return; }
-            const { error } = await sb.from('barang_masuk').insert([{
-                detail_id: parseInt(itemId),
-                tanggal: tanggal,
-                qty: totalPcs,
-                keterangan: keteranganFinal,
-                created_by: user.email
-            }]);
-            
-            if (error) {
-                document.getElementById('msgTransaksi').innerHTML = '<div class="alert alert-error">' + error.message + '</div>';
-                return;
-            }
-            
-            await addLog('BARANG MASUK', `${user.email} mencatat barang masuk ${totalPcs} pcs untuk ${itemInfo}`);
-            
-            // ✅ OTOMATIS BUAT JUGA DI MATERIAL TRACKING (status DITERIMA) - biar tidak input dobel
-            let trackingMsg = '';
-            try {
-                const { error: miError } = await sb.from('material_inbound').insert([{
-                    no_pi: noPi,
-                    no_po: '-',
-                    surat_jalan: suratJalan || '-',
-                    tanggal_terima: tanggal,
-                    supplier: supplier || '',
-                    brand: item?.brand || '',
-                    jenis: item?.jenis || '',
-                    paper: item?.paper || '',
-                    size: item?.size || '',
-                    qty_sheet: bentuk === 'sheet' ? qtyInput : 0,
-                    up_per_sheet: bentuk === 'sheet' ? upPerSheet : 1,
-                    qty_masuk: qtyInput,
-                    qty_pi: item?.qty_pi || 0,
-                    status: 'DITERIMA',
-                    notes: keterangan || null,
-                    created_by: user.email,
-                    qty_pi_sheet: bentuk === 'sheet' ? qtyInput : null,
-                    qty_pi_pcs: bentuk === 'pcs' ? qtyInput : null,
-                    pi_id: piId,
-                    pi_detail_id: parseInt(itemId)
-                }]);
-                if (miError) throw miError;
-                trackingMsg = ' + Otomatis masuk ke Material Tracking!';
-            } catch (miErr) {
-                trackingMsg = ' (⚠️ Gagal sinkron ke Material Tracking: ' + miErr.message + ')';
-            }
-            
-            document.getElementById('msgTransaksi').innerHTML = '<div class="alert alert-success">✅ Barang Masuk dicatat!' + trackingMsg + '</div>';
-            document.getElementById('qty_masuk').value = '';
-            document.getElementById('keterangan').value = '';
-            document.getElementById('supplier_masuk').value = '';
-            document.getElementById('surat_jalan_masuk').value = '';
-            hitungTotalPcsMasuk();
-            await onItemChange();
-        }
-        
-        // FUNGSI: Ambil dari Stok Pendukung
-        async function ambilDariStokPendukung(stokId, detailId) {
-            const qtyInput = document.getElementById(`ambil_qty_${stokId}`);
-            const qty = parseInt(qtyInput.value);
-            
-            if (!qty || qty <= 0) {
-                alert('Masukkan jumlah yang valid!');
-                return;
-            }
-            
-            const { data: stokItem } = await sb.from('stok_pendukung').select('*').eq('id', stokId).single();
-            if (!stokItem) {
-                alert('Stok pendukung tidak ditemukan!');
-                return;
-            }
-            
-            if (qty > stokItem.stok) {
-                alert(`Stok tidak mencukupi! Stok tersedia: ${stokItem.stok}`);
-                return;
-            }
-            
-            const { data: detailItem } = await sb.from('pi_detail').select('*, pi_header(no_pi)').eq('id', parseInt(detailId)).single();
-            if (!detailItem) {
-                alert('Item PI tidak ditemukan!');
-                return;
-            }
-            
-            const brandDisplay = stokItem.brand || 'GENERAL';
-            const confirmMsg = `Ambil ${qty} dari stok pendukung "${brandDisplay} - ${stokItem.jenis}" (Stok: ${stokItem.stok}) untuk item "${detailItem.brand} - ${detailItem.jenis}"?`;
-            if (!confirm(confirmMsg)) return;
-            
-            const { data: { user } } = await sb.auth.getUser();
-            const tanggal = document.getElementById('tanggal_masuk').value || new Date().toISOString().split('T')[0];
-            
-            try {
-                // 1. Kurangi stok pendukung
-                const newStok = stokItem.stok - qty;
-                const { error: updateError } = await sb.from('stok_pendukung')
-                    .update({ stok: newStok })
-                    .eq('id', stokId);
-                
-                if (updateError) throw new Error('Gagal update stok pendukung: ' + updateError.message);
-                
-                // 2. Catat ke histori stok pendukung (KELUAR)
-                await sb.from('histori_stok_pendukung').insert([{
-                    stok_pendukung_id: stokId,
-                    jenis: 'KELUAR',
-                    qty: qty,
-                    keterangan: `Diambil untuk PI ${detailItem.pi_header.no_pi} - ${detailItem.brand} ${detailItem.jenis}`,
-                    created_by: user.email
-                }]);
-                
-                // 3. Catat ke barang masuk
-                const itemInfo = `${detailItem.pi_header.no_pi} - ${detailItem.brand} - ${detailItem.jenis}`;
-                const brandDisplay2 = stokItem.brand || 'GENERAL';
-                const { error: masukError } = await sb.from('barang_masuk').insert([{
-                    detail_id: parseInt(detailId),
-                    tanggal: tanggal,
-                    qty: qty,
-                    keterangan: `Ambil dari stok pendukung: ${brandDisplay2} - ${stokItem.jenis} ${stokItem.papers ? '| Papers: ' + stokItem.papers : ''}`,
-                    created_by: user.email
-                }]);
-                
-                if (masukError) throw new Error('Gagal mencatat barang masuk: ' + masukError.message);
-                
-                // 4. Log aktivitas
-                await addLog('AMBIL STOK PENDUKUNG', `${user.email} mengambil ${qty} dari ${brandDisplay2} - ${stokItem.jenis} untuk ${itemInfo}`);
-                
-                alert(`✅ Berhasil mengambil ${qty} dari stok pendukung!\nStok ${brandDisplay2} - ${stokItem.jenis} sekarang: ${newStok}`);
-                
-                await onItemChange();
-                
-            } catch (error) {
-                alert('❌ Gagal: ' + error.message);
-            }
-        }
-        
-        async function exportHistory() {
-            if (!currentItemId) {
-                alert('Pilih item terlebih dahulu!');
-                return;
-            }
-            
-            const tglAwal = document.getElementById('filter_tgl_awal').value;
-            const tglAkhir = document.getElementById('filter_tgl_akhir').value;
-            
-            let query = sb.from('barang_masuk').select('*, pi_detail(brand, jenis, pi_header(no_pi))').eq('detail_id', currentItemId).order('tanggal', { ascending: false }).order('id', { ascending: false });
-            if (tglAwal) query = query.gte('tanggal', tglAwal);
-            if (tglAkhir) query = query.lte('tanggal', tglAkhir);
-            
-            const { data: history } = await query;
-            
-            if (!history || history.length === 0) {
-                alert('Tidak ada data untuk periode ini');
-                return;
-            }
-            
-            const wsData = [['Tanggal', 'Qty', 'Keterangan', 'User']];
-            for (const h of history) {
-                wsData.push([h.tanggal, h.qty, h.keterangan || '-', h.created_by || '-']);
-            }
-            
-            const ws = XLSX.utils.aoa_to_sheet(wsData);
-            const wb = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(wb, ws, 'Riwayat Barang Masuk');
-            XLSX.writeFile(wb, `Riwayat_Barang_Masuk_${new Date().toISOString().slice(0,10)}.xlsx`);
-            alert('✅ Export berhasil!');
-        }
-        
-        async function loadHalaman() {
-            const today = new Date().toISOString().split('T')[0];
-            const firstDay = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0];
-            
-            document.getElementById('gpMain').innerHTML = `
-                <div class="card">
-                    <div class="card-title">📥 Barang Masuk</div>
-                    <div id="msgTransaksi"></div>
-                    
-                    <label>Pilih No PI</label>
-                    <select id="pi_select" onchange="GP.mods.masuk.onPiChange()">
-                        <option value="">Loading...</option>
-                    </select>
-                    
-                    <label>Pilih Item Barang</label>
-                    <select id="item_select" onchange="GP.mods.masuk.onItemChange()">
-                        <option value="">-- Pilih PI dulu --</option>
-                    </select>
-                    
-                    <div id="stokPendukungInfo"></div>
-                    <div id="stokPendukungList"></div>
-                    
-                    <hr style="margin:15px 0;border-color:#e2e8f0;">
-                    
-                    <label>Tanggal Masuk</label>
-                    <input type="date" id="tanggal_masuk" value="${today}">
-                    
-                    <label>Bentuk Barang</label>
-                    <div style="display:flex;gap:16px;margin:5px 0 10px 0;font-size:14px;">
-                        <label style="display:flex;align-items:center;gap:6px;width:auto;"><input type="radio" name="bentuk_masuk" value="sheet" checked onchange="GP.mods.masuk.toggleBentukMasuk()" style="width:auto;margin:0;"> 📄 Sheet</label>
-                        <label style="display:flex;align-items:center;gap:6px;width:auto;"><input type="radio" name="bentuk_masuk" value="pcs" onchange="GP.mods.masuk.toggleBentukMasuk()" style="width:auto;margin:0;"> 📦 Pcs</label>
-                    </div>
-                    
-                    <label id="labelQtyMasuk">Jumlah Masuk (Sheet)</label>
-                    <input type="number" id="qty_masuk" placeholder="Jumlah sheet masuk" oninput="GP.mods.masuk.hitungTotalPcsMasuk()">
-                    
-                    <div id="upSheetRow">
-                        <label>Up / Sheet (pcs per lembar)</label>
-                        <input type="number" id="up_per_sheet_masuk" placeholder="Contoh: 20" value="1" min="1" oninput="GP.mods.masuk.hitungTotalPcsMasuk()">
-                    </div>
-                    
-                    <div class="stok-info" id="calcInfoMasuk" style="background:#e0f2fe;">
-                        📊 Total: <b id="totalPcsMasukText">0 Pcs</b>
-                    </div>
-                    
-                    <label>Supplier (opsional)</label>
-                    <input type="text" id="supplier_masuk" placeholder="Nama supplier">
-                    
-                    <label>No Surat Jalan / DO (opsional)</label>
-                    <input type="text" id="surat_jalan_masuk" placeholder="No surat jalan">
-                    
-                    <label>Keterangan (opsional)</label>
-                    <input type="text" id="keterangan" placeholder="Keterangan">
-                    
-                    <button onclick="GP.mods.masuk.simpanMasuk()">📥 Simpan Barang Masuk</button>
-                    <span class="info-text">✅ Otomatis tercatat juga di Material Tracking (status DITERIMA) — tidak perlu input ulang di Material Masuk.</span>
+            </div>
+
+            <div id="boxForm" style="display:none">
+                <label>📅 Tanggal</label>
+                <input type="date" id="tanggal">
+                <div class="row-2">
+                    <div><label>📦 Jenis Box</label><select id="box">
+                        <option value="White">White (0.90 kg)</option>
+                        <option value="White New">White New (0.80 kg)</option>
+                        <option value="Grey">Grey (1.25 kg)</option>
+                        <option value="Green Jumbo">Green Jumbo (3.80 kg)</option>
+                    </select></div>
+                    <div><label>📚 Jumlah Layer</label><input type="number" id="layer" step="1" value="0"></div>
                 </div>
-                
-                <div class="card">
-                    <div class="card-title">📋 Histori Barang Masuk</div>
-                    <div class="filter-row">
-                        <input type="date" id="filter_tgl_awal" value="" placeholder="Dari tanggal">
-                        <input type="date" id="filter_tgl_akhir" value="" placeholder="Sampai tanggal">
-                        <button class="btn-export" onclick="GP.mods.masuk.exportHistory()" style="background:#10b981">📎 Export</button>
-                    </div>
-                    <div id="historyList">
-                        <div class="info-text">Pilih PI dan item untuk melihat histori</div>
-                    </div>
-                </div>
-            `;
-            
-            document.getElementById('filter_tgl_awal').addEventListener('change', () => {
-                if (currentItemId) filterHistory(currentItemId);
-            });
-            document.getElementById('filter_tgl_akhir').addEventListener('change', () => {
-                if (currentItemId) filterHistory(currentItemId);
-            });
-            
-            toggleBentukMasuk();
-            
-            await loadPiList();
-            await loadRiwayatSemua();
-        }
-let trackData = [];
-        async function loadTracking() {
-            const container = document.getElementById('trackList'); if (!container) return;
-            container.innerHTML = '<div style="text-align:center;padding:20px;color:#94a3b8;">⏳ Memuat...</div>';
-            
-            const { data, error } = await sb
-                .from('material_inbound')
-                .select('*')
-                .order('created_at', { ascending: false });
-            
-            if (error) {
-                container.innerHTML = `<div style="text-align:center;padding:20px;color:#ef4444;">❌ Error: ${error.message}</div>`;
-                return;
-            }
-            
-            trackData = data || [];
-            
-            if (trackData.length === 0) {
-                container.innerHTML = `<div style="text-align:center;padding:20px;color:#94a3b8;">📭 Belum ada barang masuk</div>`;
-                return;
-            }
-            
-            const statusMap = {
-                'DITERIMA': '📥 Diterima',
-                'QC1': '🔬 QC #1',
-                'DIECUT': '⚙️ Diecut',
-                'QC2': '🔬 QC #2',
-                'KIRIM': '🏭 Kirim'
-            };
-            
-            const statusClass = {
-                'DITERIMA': 'status-diterima',
-                'QC1': 'status-qc1',
-                'DIECUT': 'status-diecut',
-                'QC2': 'status-qc2',
-                'KIRIM': 'status-kirim'
-            };
-            
-            let html = `
-                <div style="overflow-x:auto;">
-                <table>
+                <label>⚖️ Berat TIMBANG 1 BOX (kg)</label>
+                <input type="number" id="berat" step="0.01" placeholder="Contoh: 7.50" inputmode="decimal">
+                <button id="hitungBtn">✅ HITUNG & SIMPAN BOX</button>
+                <button id="kalibBtn" type="button" style="background:#0ea5e9">🎯 Kalibrasi berat bundle (cocokkan dengan hitung manual)</button>
+                <button id="goNotaBtn" style="display:none;background:#166534">🧾 Selesai menimbang → Buat nota</button>
+            </div>
+            <div id="statusMsg" class="status"></div>
+        </div>
+
+        <div class="card" id="progCard" style="display:none">
+            <h2>📈 PROGRES PERMINTAAN</h2>
+            <div class="prog" id="progBox"></div>
+            <div id="progBanner"></div>
+            <div style="overflow-x:auto;margin-top:10px;"><table><thead><tr><th>Box</th><th>Jenis box</th><th>Layer</th><th>Timbang (kg)</th><th>Bundles</th></tr></thead><tbody id="progRows"></tbody></table></div>
+        </div>
+
+        <div class="card" id="hasilCard" style="display:none">
+            <h2>📊 HASIL PERHITUNGAN</h2>
+            <div style="padding:12px; background:#f1f5f9; border-radius:12px">
+                <div><strong>⚖️ Berat Bersih Kertas:</strong> <span id="beratBersih" class="berat-bersih">0</span> kg</div>
+                <div style="margin-top:10px"><strong>📦 JUMLAH BUNDLES:</strong> <span id="jumlahBundles" style="font-size:1.8rem; color:#1e3a8a; font-weight:bold">0</span> bundle</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== PAGE 2: RIWAYAT (Admin) ===== -->
+    <div id="page2" class="page">
+        <div class="card">
+            <h2>📜 RIWAYAT (CLOUD SUPABASE)</h2>
+            <div class="search-row">
+                <input type="text" id="riwayatCari" placeholder="🔍 Cari No. PI, Brand, Jenis, Size, GSM, tanggal... (langsung)" autocomplete="off">
+                <button id="cariBtn">🔍 Cari</button>
+            </div>
+            <div class="search-row" style="margin-top:4px;">
+                <button id="exportExcelBtn" class="btn-export" style="background:#10b981; flex:1;">📎 Excel</button>
+                <button id="cetakBtn" class="btn-cetak" style="flex:1;">🖨️ Serah Terima</button>
+                <button id="cetakTimbanganBtn" class="btn-cetak" style="background:#06b6d4; flex:1;">📄 Timbangan</button>
+                <button id="cetakBarcodeBtn" class="btn-cetak" style="background:#f59e0b; flex:1;">📱 Barcode</button>
+            </div>
+            <div class="row-2" style="margin-top:8px;">
+                <button id="urutPOBtn" class="btn-urut" style="background:#06b6d4;">🔼 Urutkan PI (A-Z)</button>
+                <button id="urutPOTerbalikBtn" class="btn-urut" style="background:#0891b2;">🔽 Urutkan PI (Z-A)</button>
+            </div>
+            <button id="resetCariBtn" style="background:#64748b; margin-top:8px;">↺ Reset</button>
+
+            <div style="overflow-x:auto; margin-top:12px">
+                <table id="riwayatTable">
                     <thead>
-                        <tr>
-                            <th style="min-width:70px;">No PI</th>
-                            <th style="min-width:80px;">Brand</th>
-                            <th style="min-width:80px;">Jenis</th>
-                            <th style="min-width:100px;">Paper</th>
-                            <th style="min-width:50px;">Size</th>
-                            <th style="text-align:center;min-width:60px;">Qty PI</th>
-                            <th style="text-align:center;min-width:55px;">Sheet</th>
-                            <th style="text-align:center;min-width:45px;">Up</th>
-                            <th style="text-align:center;min-width:60px;">Pcs</th>
-                            <th style="text-align:center;min-width:100px;">Status</th>
-                            <th style="min-width:100px;">Supplier</th>
-                            <th style="min-width:90px;">DO/SJ No</th>
-                            <th style="text-align:center;min-width:90px;">Tgl Terima</th>
-                            <th style="min-width:80px;">Catatan</th>
-                            <th style="text-align:center;min-width:180px;">Aksi</th>
-                        </tr>
+                        <tr><th><input type="checkbox" id="selectAllCheckbox"></th><th>No</th><th>Tgl</th><th>PI</th><th>Brand</th><th>Jenis</th><th>Size</th><th>GSM</th><th>Leaves</th><th>Bundles</th><th>Aksi</th></tr>
                     </thead>
-                    <tbody>
-            `;
-            
-            for (const item of trackData) {
-                const totalPcs = (item.qty_sheet || 0) * (item.up_per_sheet || 1) || item.qty_masuk || 0;
-                const tanggal = item.tanggal_terima ? new Date(item.tanggal_terima).toLocaleDateString('id-ID') : '-';
-                
-                html += `
-                    <tr>
-                        <td><strong>${item.no_pi || '-'}</strong></td>
-                        <td>${item.brand || '-'}</td>
-                        <td>${item.jenis || '-'}</td>
-                        <td style="font-size:11px;">${item.paper || '-'}</td>
-                        <td>${item.size || '-'}</td>
-                        <td style="text-align:center;">${item.qty_pi || 0}</td>
-                        <td style="text-align:center;">${item.qty_sheet || 0}</td>
-                        <td style="text-align:center;">${item.up_per_sheet || 1}</td>
-                        <td style="text-align:center; font-weight:bold; color:#3b82f6;">${totalPcs}</td>
-                        <td style="text-align:center;">
-                            <span class="status-badge ${statusClass[item.status] || 'status-diterima'}">
-                                ${statusMap[item.status] || item.status || 'DITERIMA'}
-                            </span>
-                        </td>
-                        <td style="font-size:11px;">${item.supplier || '-'}</td>
-                        <td style="font-size:11px;">${item.surat_jalan || '-'}</td>
-                        <td style="text-align:center; font-size:11px; color:#64748b;">${tanggal}</td>
-                        <td style="font-size:11px; max-width:80px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                            ${item.notes || '-'}
-                        </td>
-                        <td style="text-align:center; white-space:nowrap;">
-                            <button class="btn-small btn-detail" onclick="GP.mods.masuk.showDetail('${item.id}')" title="Detail">📋</button>
-                            ${item.status === 'DITERIMA' ? 
-                                `<button class="btn-small btn-qc" onclick="GP.mods.masuk.goToQC('${item.id}')" title="QC #1">🔬</button>` : ''}
-                            ${item.status === 'QC1' ? 
-                                `<button class="btn-small btn-diecut" onclick="GP.mods.masuk.goToDiecut('${item.id}')" title="Diecut">⚙️</button>` : ''}
-                            ${item.status === 'DIECUT' ? 
-                                `<button class="btn-small btn-qc" onclick="GP.mods.masuk.goToQC2('${item.id}')" title="QC #2">🔬</button>` : ''}
-                            ${item.status === 'QC2' ? 
-                                `<button class="btn-small btn-send" onclick="GP.mods.masuk.goToSend('${item.id}')" title="Kirim Produksi">🏭</button>` : ''}
-                            <button class="btn-small btn-delete" onclick="GP.mods.masuk.deleteMaterial('${item.id}')" title="Hapus">🗑️</button>
-                        </td>
-                    </tr>
-                `;
-            }
-            
-            html += `
-                    </tbody>
+                    <tbody id="riwayatBody"></tbody>
                 </table>
+            </div>
+            <div class="pagination" id="pagination"></div>
+            <button id="hapusSemuaBtn" class="btn-hapus">🗑️ Hapus Semua Data</button>
+        </div>
+    </div>
+
+    <!-- ===== PAGE 3: PERMINTAAN (Admin) ===== -->
+    <div id="page3" class="page">
+        <div class="card">
+            <h2>📝 BUAT PERMINTAAN KE LEADER MESIN</h2>
+            <div class="note">Pilih PI &amp; item kertas (ketik untuk mencari), tinggal isi qty. PI yang sudah selesai diminta otomatis hilang dari daftar. Salah input? Batalkan permintaannya (atau Ubah qty selama Leader belum memproses).</div>
+            <label>📄 Pilih No. PI</label>
+            <select id="pmPi"><option value="">— pilih PI —</option></select>
+            <div id="pmPiHint" class="hint"></div>
+            <label>📋 Item kertas</label>
+            <select id="pmItem"><option value="">— pilih PI dulu —</option></select>
+            <div id="pmItemInfo" class="hint"></div>
+            <div id="pmDupWarn" class="warnbox" style="display:none"></div>
+            <div id="pmTambahWrap" style="display:none;margin-top:10px;padding:10px;border:1.5px dashed #f59e0b;border-radius:10px;background:#fffbeb;">
+                <label style="display:flex;gap:8px;align-items:center;margin:0;"><input type="checkbox" id="pmTambah" style="width:auto;margin:0;"> ➕ <b>Permintaan TAMBAHAN</b> — ganti NG / kekurangan (boleh melebihi kuota PI)</label>
+                <div id="pmTambahBox" style="display:none;margin-top:8px;">
+                    <label>Alasan tambahan</label>
+                    <select id="pmTambahAlasan"><option value="NG / rejek">NG / rejek</option><option value="Kekurangan jumlah">Kekurangan jumlah</option><option value="Lainnya">Lainnya</option></select>
+                    <label>Terkait pengajuan Return Produksi (opsional)</label>
+                    <select id="pmTambahRet"><option value="">— tidak terkait —</option></select>
+                    <div class="hint">Kuota PI di Timbangan otomatis dinaikkan sebesar tambahan. Qty di menu Input PI tidak berubah.</div>
                 </div>
-                <div style="margin-top:10px;font-size:12px;color:#94a3b8;text-align:center;">
-                    Total: ${trackData.length} data
-                </div>
-            `;
-            
-            container.innerHTML = html;
-        }
-        async function showDetail(id) {
-            const { data: item } = await sb.from('material_inbound').select('*').eq('id', id).single();
-            if (!item) return;
-            
-            const statusMap = {
-                'DITERIMA': '📥 Diterima',
-                'QC1': '🔬 QC #1',
-                'DIECUT': '⚙️ Diecut',
-                'QC2': '🔬 QC #2',
-                'KIRIM': '🏭 Kirim'
-            };
-            
-            const statusClass = {
-                'DITERIMA': 'status-diterima',
-                'QC1': 'status-qc1',
-                'DIECUT': 'status-diecut',
-                'QC2': 'status-qc2',
-                'KIRIM': 'status-kirim'
-            };
-            
-            const totalPcs = (item.qty_sheet || 0) * (item.up_per_sheet || 1) || item.qty_masuk || 0;
-            const tanggal = item.tanggal_terima ? new Date(item.tanggal_terima).toLocaleDateString('id-ID') : '-';
-            
-            let html = `
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;">
-                    <div><strong>No PI:</strong></div>
-                    <div>${item.no_pi || '-'}</div>
-                    
-                    <div><strong>Brand:</strong></div>
-                    <div>${item.brand || '-'}</div>
-                    
-                    <div><strong>Jenis:</strong></div>
-                    <div>${item.jenis || '-'}</div>
-                    
-                    <div><strong>Paper:</strong></div>
-                    <div>${item.paper || '-'}</div>
-                    
-                    <div><strong>Size:</strong></div>
-                    <div>${item.size || '-'}</div>
-                    
-                    <div><strong>Qty PI:</strong></div>
-                    <div>${item.qty_pi || 0} Pcs</div>
-                    
-                    <div><strong>Qty Sheet:</strong></div>
-                    <div>${item.qty_sheet || 0}</div>
-                    
-                    <div><strong>Up/Sheet:</strong></div>
-                    <div>${item.up_per_sheet || 1}</div>
-                    
-                    <div><strong>Total Pcs:</strong></div>
-                    <div><strong style="color:#3b82f6;">${totalPcs}</strong> Pcs</div>
-                    
-                    <div><strong>Supplier:</strong></div>
-                    <div>${item.supplier || '-'}</div>
-                    
-                    <div><strong>No Surat Jalan/DO:</strong></div>
-                    <div>${item.surat_jalan || '-'}</div>
-                    
-                    <div><strong>Status:</strong></div>
-                    <div>
-                        <span class="status-badge ${statusClass[item.status] || 'status-diterima'}">
-                            ${statusMap[item.status] || item.status || 'DITERIMA'}
-                        </span>
-                    </div>
-                    
-                    <div><strong>Tanggal Terima:</strong></div>
-                    <div>${tanggal}</div>
-                    
-                    <div><strong>Catatan:</strong></div>
-                    <div>${item.notes || '-'}</div>
-                    
-                    <div><strong>Created By:</strong></div>
-                    <div>${item.created_by || '-'}</div>
-                    
-                    <div><strong>Created At:</strong></div>
-                    <div>${item.created_at ? new Date(item.created_at).toLocaleString('id-ID') : '-'}</div>
-                </div>
-            `;
-            
-            document.getElementById('detailTitle').innerText = `📋 Detail - ${item.no_pi} (${item.brand})`;
-            document.getElementById('detailContent').innerHTML = html;
-            document.getElementById('detailModal').style.display = 'flex';
-        }
-        async function deleteMaterial(id) {
-            if (!confirm('Yakin ingin menghapus material ini?')) return;
-            
-            await sb.from('ng_tracking').delete().eq('material_inbound_id', id);
-            await sb.from('qc_inspection').delete().eq('material_inbound_id', id);
-            await sb.from('diecut_process').delete().eq('material_inbound_id', id);
-            await sb.from('production_send').delete().eq('material_inbound_id', id);
-            
-            const { error } = await sb.from('material_inbound').delete().eq('id', id);
-            if (error) {
-                showToast('❌ Gagal: ' + error.message, 'error');
-            } else {
-                showToast('✅ Material berhasil dihapus', 'success');
-                loadTracking();
-            }
-        }
-        function closeModal(id) {
-            document.getElementById(id).style.display = 'none';
-        }
-function goToQC(id) { GP.go('qc', { material_id: id, qc: 1 }); }
-function goToQC2(id) { GP.go('qc', { material_id: id, qc: 2 }); }
-function goToDiecut(id) { GP.go('diecut', { material_id: id }); }
-function goToSend(id) { showToast('Menu Kirim Produksi akan ditambahkan di tahap berikutnya.', 'info'); }
+            </div>
+            <label>📦 Qty diminta (bundles)</label>
+            <input type="number" id="pmQty" step="1" min="1" placeholder="Contoh: 500">
+            <label>📝 Catatan (opsional)</label>
+            <input type="text" id="pmCatatan" placeholder="Contoh: Dibutuhkan sebelum jam 14.00">
+            <button id="pmKirimBtn">📤 KIRIM PERMINTAAN</button>
+        </div>
+        <div class="card">
+            <h2>📋 DAFTAR PERMINTAAN</h2>
+            <div class="search-row">
+                <input type="text" id="pmSearch" placeholder="Cari PI / Brand / Jenis...">
+                <select id="pmFilter"></select>
+            </div>
+            <div id="pmPills" class="pills"></div>
+            <div id="pmList"></div>
+        </div>
+    </div>
 
-// ===== Kertas dari Timbangan (nota serah terima Disepakati) -> Barang Masuk =====
-let tbRows = [], tbDetails = {}, tbCur = null;
-const tbEsc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const tbU = s => String(s == null ? '' : s).trim().toUpperCase();
-const tbCanon = s => String(s || '').trim().split(/[\s(]/)[0].toUpperCase().replace(/[^A-Z0-9]/g, '');
-const tbN = n => Number(n || 0).toLocaleString('id-ID');
-let tbAutoT = null, tbJml = null;
-async function loadTimbangan(diam) {
-  const host = document.getElementById('gpMain'); if (!host) return;
-  let card = document.getElementById('tbCard');
-  if (!card) { host.insertAdjacentHTML('afterbegin', '<div class="card" id="tbCard"><div class="card-title"><span>📦 Kertas dari Timbangan (menunggu diterima)</span><button class="btn-export" onclick="GP.mods.masuk.loadTimbangan()" style="width:auto;padding:6px 12px;font-size:12px;">🔄 Refresh</button></div><div id="tbList"></div></div>'); }
-  const el = document.getElementById('tbList');
-  const tsb = GP.tsb;
-  if (!tsb) { el.innerHTML = '<div class="info-text">Data Timbangan tidak tersedia.</div>'; return; }
-  if (!diam) el.innerHTML = '<div class="info-text">⏳ Memuat...</div>';
-  const { data: notas, error } = await tsb.from('serah_terima').select('id,no_dokumen,no_pi,brand,jenis_kertas,watermark,size_kertas,gsm,leaves,total_bundles,status,admin_setuju_at').eq('status', 'Disepakati').order('id', { ascending: false }).limit(200);
-  if (error) { el.innerHTML = '<div style="color:#b91c1c">❌ ' + tbEsc(error.message) + '</div>'; return; }
-  const docs = (notas || []).map(n => n.no_dokumen);
-  let sudah = new Set();
-  if (docs.length) {
-    const { data: mi } = await sb.from('material_inbound').select('surat_jalan').in('surat_jalan', docs);
-    sudah = new Set((mi || []).map(x => x.surat_jalan));
-  }
-  tbRows = (notas || []).filter(n => !sudah.has(n.no_dokumen));
-  if (!tbAutoT) tbAutoT = setInterval(() => { if (!document.getElementById('tbCard')) { clearInterval(tbAutoT); tbAutoT = null; tbJml = null; return; } if (!document.hidden) loadTimbangan(true); }, 25000);
-  if (tbJml !== null && tbRows.length > tbJml && typeof GP.toast === 'function') GP.toast('🔔 Ada kertas baru dari Timbangan siap diterima (' + tbRows.length + ')', 'success');
-  tbJml = tbRows.length;
-  // info tambahan: nota yang masih Menunggu persetujuan (belum bisa diterima) & yang sudah pernah diterima
-  let tunggu = [];
-  try { const r2 = await tsb.from('serah_terima').select('no_dokumen,no_pi,brand,jenis_kertas,size_kertas,total_bundles,admin_setuju_oleh,leader_setuju_oleh').eq('status', 'Menunggu').order('id', { ascending: false }).limit(50); tunggu = r2.data || []; } catch (e) { }
-  const sudahN = (notas || []).length - tbRows.length;
-  const infoTunggu = (tunggu.length ? '<div style="margin-top:12px;padding:10px;border-radius:8px;background:#fffbeb;border:1px solid #fde68a;font-size:13px"><b>⏳ ' + tunggu.length + ' nota belum disepakati — belum bisa diterima ke Barang Masuk:</b><br>' + tunggu.map(t => '• ' + tbEsc(t.no_dokumen) + ' · ' + tbEsc(t.no_pi) + ' ' + tbEsc(t.brand) + ' · ' + tbN(t.total_bundles) + ' bundle — menunggu ' + ([!t.admin_setuju_oleh ? 'persetujuan Admin' : '', !t.leader_setuju_oleh ? 'persetujuan Leader' : ''].filter(Boolean).join(' & ') || 'konfirmasi') ).join('<br>') + '<br><i>Selesaikan di menu 🧾 Serah Terima (kedua pihak setuju), lalu kembali ke sini.</i></div>' : '') + (sudahN > 0 ? '<div style="margin-top:8px;font-size:12px;color:#64748b">✅ ' + sudahN + ' nota Disepakati sudah pernah diterima ke Barang Masuk.</div>' : '');
-  if (!tbRows.length) { el.innerHTML = '<div class="info-text">✅ Tidak ada kertas yang menunggu diterima. Nota muncul di sini setelah <b>Admin dan Leader sama-sama setuju</b> di menu Serah Terima.</div>' + infoTunggu; return; }
-  el.innerHTML = '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="text-align:left;border-bottom:2px solid #e2e8f0"><th style="padding:6px">No. Nota</th><th>PI / Brand</th><th>Kertas</th><th>Bundle</th><th></th></tr></thead><tbody>' +
-    tbRows.map((n, i) => `<tr style="border-bottom:1px solid #f1f5f9"><td style="padding:6px">${tbEsc(n.no_dokumen)}</td><td>${tbEsc(n.no_pi)}<br>${tbEsc(n.brand)}</td><td>${tbEsc(n.jenis_kertas)} · ${tbEsc(n.watermark)}<br>${tbEsc(n.size_kertas)} · ${n.gsm}gsm · ${n.leaves}lv</td><td><b>${tbN(n.total_bundles)}</b></td><td><button class="btn-small" onclick="GP.mods.masuk.terimaTimbangan(${i})">📥 Terima</button></td></tr>`).join('') + '</tbody></table></div>' + infoTunggu;
-}
-async function terimaTimbangan(i) {
-  const n = tbRows[i]; if (!n) return;
-  const { data: hs } = await sb.from('pi_header').select('id,no_pi').eq('is_archived', false);
-  const cands = (hs || []).filter(x => tbCanon(x.no_pi) === tbCanon(n.no_pi));
-  const h = cands.find(x => String(x.no_pi).toUpperCase().includes(String(n.brand || '').toUpperCase())) || cands[0];
-  if (!h) { alert(`❌ No. PI ${n.no_pi} tidak ditemukan di Input PI. Buat/cek PI-nya dulu.`); return; }
-  const { data: dets } = await sb.from('pi_detail').select('*').eq('pi_id', h.id).order('id');
-  if (!dets || !dets.length) { alert('❌ PI ini belum punya item.'); return; }
-  /* cocokkan otomatis dengan sistem skor: brand + jenis + size + gsm + leaves (tidak harus persis semuanya) */
-  const nz = x => tbU(x).replace(/\s+/g, '');
-  const gOf = d => { try { return GP.gsmDari ? Number(GP.gsmDari(d)) : Number(d.gsm); } catch (e) { return Number(d.gsm); } };
-  const lOf = d => { try { return GP.leavesDari ? Number(GP.leavesDari(d)) : Number(d.leaves); } catch (e) { return Number(d.leaves); } };
-  const skor = d => {
-    let sc = 0;
-    const jn = tbU(n.jenis_kertas), teks = tbU((d.paper || '') + ' ' + (d.jenis || ''));
-    if (tbU(d.paper || d.jenis) === jn || tbU(GP.kertasNama ? GP.kertasNama(d.paper, d.jenis) : '') === jn) sc += 4; else if (jn && teks.includes(jn)) sc += 3;
-    const sz = nz(GP.sizeNama ? GP.sizeNama(d.size) : d.size); if (sz && sz === nz(n.size_kertas)) sc += 4;
-    if (gOf(d) > 0 && gOf(d) === Number(n.gsm)) sc += 2;
-    if (lOf(d) > 0 && lOf(d) === Number(n.leaves)) sc += 2;
-    const bd = tbU(d.brand), bn = tbU(n.brand); if (bd && bn && (bd === bn || bd.includes(bn) || bn.includes(bd))) sc += 1;
-    return sc;
-  };
-  const sk = dets.map(d => ({ d, sc: skor(d) })).sort((x, y) => y.sc - x.sc || x.d.id - y.d.id);
-  const best = sk[0], tie = sk.length > 1 && sk[1].sc === best.sc;
-  const pre = dets.length === 1 ? dets[0].id : ((best.sc >= 8 && !tie) ? best.d.id : '');
-  const skMap = {}; sk.forEach(x => skMap[x.d.id] = x.sc);
-  const urut = sk.map(x => x.d);
-  tbCur = { n, h, dets, pre };
-  const old = document.getElementById('tbModal'); if (old) old.remove();
-  document.getElementById('gpHost').insertAdjacentHTML('beforeend', `<div id="tbModal" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:3000;display:flex;align-items:center;justify-content:center;padding:12px"><div style="background:#fff;border-radius:14px;padding:18px;max-width:460px;width:100%;max-height:92vh;overflow:auto" class="gm-masuk">
-    <h3 style="margin:0 0 6px">📥 Terima dari Timbangan</h3>
-    <div style="font-size:13px;color:#475569;margin-bottom:10px">Nota <b>${tbEsc(n.no_dokumen)}</b> · PI <b>${tbEsc(n.no_pi)}</b><br>${tbEsc(n.jenis_kertas)} · ${tbEsc(n.size_kertas)} · ${n.gsm}gsm · ${n.leaves}lv · ${tbN(n.total_bundles)} bundle</div>
-    <div id="tbItemWrap"><label>Item di Input PI</label><select id="tbItem">${!tbCur.pre ? '<option value="">-- pilih item --</option>' : ''}${urut.map(d => `<option value="${d.id}"${String(d.id) === String(tbCur.pre) ? ' selected' : ''}>${skMap[d.id] >= 8 ? '★ ' : ''}${tbEsc(d.brand)} | ${tbEsc(d.jenis)} | ${tbEsc(d.paper || '')} | ${tbEsc(d.size || '')}</option>`).join('')}</select></div>
-    <label>Jumlah bundle diterima</label><input type="number" id="tbBundle" value="${n.total_bundles}" min="1">
-    <label>Tanggal terima</label><input type="date" id="tbTgl" value="${new Date().toISOString().split('T')[0]}">
-    <div id="tbMsg" style="margin-top:8px;font-size:13px"></div>
-    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn-cancel" style="flex:1" onclick="GP.mods.masuk.tutupTerima()">Batal</button><button id="tbSave" style="flex:2" onclick="GP.mods.masuk.simpanTerima()">💾 Simpan ke Barang Masuk</button></div></div></div>`);
-  if (tbCur.pre) {
-    const dp = dets.find(x => x.id === tbCur.pre);
-    document.getElementById('tbItemWrap').style.display = 'none';
-    document.getElementById('tbItemWrap').insertAdjacentHTML('beforebegin', `<div id="tbAuto" style="font-size:13px;background:#f0fdf4;border:1px solid #86efac;border-radius:8px;padding:8px;margin-bottom:6px">✅ Item PI otomatis: <b>${tbEsc(dp.brand)}</b> | ${tbEsc(dp.jenis)} | ${tbEsc(dp.paper || '')} | ${tbEsc(dp.size || '')} <a href="#" onclick="document.getElementById('tbItemWrap').style.display='block';document.getElementById('tbAuto').style.display='none';return false" style="margin-left:6px">ubah</a></div>`);
-  }
-}
-function tutupTerima() { const m = document.getElementById('tbModal'); if (m) m.remove(); tbCur = null; }
-async function simpanTerima() {
-  if (!tbCur) return;
-  const n = tbCur.n, msg = document.getElementById('tbMsg'), btn = document.getElementById('tbSave');
-  const itemId = parseInt(document.getElementById('tbItem').value), sheet = parseInt(document.getElementById('tbBundle').value), up = 1, tgl = document.getElementById('tbTgl').value;
-  const bad = t => { msg.style.color = '#b91c1c'; msg.textContent = t; };
-  if (!itemId) return bad('Pilih item PI');
-  if (!(sheet > 0)) return bad('Jumlah bundle tidak valid');
-  if (!tgl) return bad('Isi tanggal');
-  const d = tbCur.dets.find(x => x.id === itemId);
-  btn.disabled = true;
-  try {
-    const { data: ada } = await sb.from('material_inbound').select('id').eq('surat_jalan', n.no_dokumen).limit(1);
-    if (ada && ada.length) { bad('Nota ini sudah pernah diterima.'); await loadTimbangan(); return; }
-    const totalPcs = sheet * up;
-    const { data: { user } } = await sb.auth.getUser();
-    const ket = `[📦 ${sheet} bundle] Dari Timbangan, nota ${n.no_dokumen} (${n.leaves} lv)`;
-    const bm = await sb.from('barang_masuk').insert([{ detail_id: itemId, tanggal: tgl, qty: totalPcs, keterangan: ket, created_by: user.email }]).select();
-    if (bm.error) return bad('❌ ' + bm.error.message);
-    const mi = await sb.from('material_inbound').insert([{ no_pi: tbCur.h.no_pi, no_po: '-', surat_jalan: n.no_dokumen, tanggal_terima: tgl, supplier: 'TIMBANGAN KERTAS', brand: d.brand || '', jenis: d.jenis || '', paper: d.paper || '', size: d.size || '', qty_sheet: sheet, up_per_sheet: up, qty_masuk: sheet, qty_pi: d.qty_pi || 0, status: 'DITERIMA', notes: `Dari nota ${n.no_dokumen}`, created_by: user.email, qty_pi_sheet: sheet, qty_pi_pcs: null, pi_id: tbCur.h.id, pi_detail_id: itemId }]);
-    if (mi.error) {
-      const bid = bm.data && bm.data[0] && bm.data[0].id; if (bid) await sb.from('barang_masuk').delete().eq('id', bid);
-      return bad('❌ Gagal mencatat tracking: ' + mi.error.message + ' (barang masuk dibatalkan)');
-    }
-    await addLog('BARANG MASUK', `${user.email} menerima ${totalPcs} pcs dari Timbangan (nota ${n.no_dokumen}) untuk ${tbCur.h.no_pi} - ${d.brand} - ${d.jenis}`);
-    showToast('Kertas masuk ke Barang Masuk', 'success');
-    tutupTerima();
-    await loadTimbangan(); await loadTracking(); if (typeof onItemChange === 'function') { try { await onItemChange(); } catch (e) {} }
-  } finally { btn.disabled = false; }
-}
+    <!-- ===== PAGE 4: ANTRIAN (Leader) ===== -->
+    <div id="page4" class="page">
+        <div class="card">
+            <h2>🏭 ANTRIAN PERMINTAAN KERTAS</h2>
+            <div class="note">Siapkan box dari stok atau produksi, isi jumlah box dan estimasi bundle per box (dari mesin guillotine), lalu tekan "Box siap ditimbang". Setelah ditimbang bersama Admin, setujui nota di tab Serah Terima.</div>
+            <div class="search-row">
+                <input type="text" id="qSearch" placeholder="Cari PI / Brand / Jenis...">
+                <select id="qFilter"></select>
+            </div>
+            <div id="qPills" class="pills"></div>
+            <div id="qList"></div>
+        </div>
+    </div>
 
-/* ===== Riwayat Barang Masuk (semua item, bisa diedit) ===== */
-async function loadRiwayatSemua() {
-  const el = document.getElementById('riwayatMasuk'); if (!el) return;
-  const piSel = document.getElementById('pi_select'); const piId = piSel ? piSel.value : '';
-  if (!piId) { el.innerHTML = '<div class="info-text">Pilih No PI untuk melihat riwayat barang masuknya.</div>'; return; }
-  const ids = ((await sb.from('pi_detail').select('id').eq('pi_id', parseInt(piId))).data || []).map(x => x.id);
-  if (!ids.length) { el.innerHTML = '<div class="info-text">PI ini belum punya item.</div>'; return; }
-  const { data, error } = await sb.from('barang_masuk').select('*').in('detail_id', ids).order('tanggal', { ascending: false }).order('id', { ascending: false }).limit(200);
-  if (error) { el.innerHTML = '<div class="info-text" style="color:#b91c1c">❌ ' + error.message + '</div>'; return; }
-  const rows = data || [];
-  if (!rows.length) { el.innerHTML = '<div class="info-text">Belum ada barang masuk untuk PI ini.</div>'; return; }
-  const dids = [...new Set(rows.map(r => r.detail_id))];
-  const det = (await sb.from('pi_detail').select('id,brand,jenis,paper,size,pi_id').in('id', dids)).data || [];
-  const pids = [...new Set(det.map(d => d.pi_id))];
-  const hd = pids.length ? (await sb.from('pi_header').select('id,no_pi').in('id', pids)).data || [] : [];
-  const dm = {}; det.forEach(d => dm[d.id] = d); const hm = {}; hd.forEach(h => hm[h.id] = h.no_pi);
-  const e = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  el.innerHTML = '<div class="table-wrapper"><table style="width:100%"><thead><tr><th>Tanggal</th><th>PI</th><th>Barang</th><th>Qty</th><th>Keterangan</th><th>Aksi</th></tr></thead><tbody>' +
-    rows.map(r => { const d = dm[r.detail_id] || {}; return `<tr><td>${e(r.tanggal)}</td><td>${e(hm[d.pi_id] || '-')}</td><td>${e(d.brand)} ${e(d.jenis)} ${e(d.paper || '')} ${e(d.size || '')}</td><td><b style="color:#10b981">+${Number(r.qty || 0).toLocaleString('id-ID')}</b></td><td>${e(r.keterangan || '-')}</td><td style="white-space:nowrap"><button class="btn-edit" onclick="GP.mods.masuk.editMasuk(${r.id})">✏️ Edit</button> <button class="btn-hapus" onclick="GP.mods.masuk.hapusHistory(${r.id}, ${r.detail_id})">Hapus</button></td></tr>`; }).join('') +
-    '</tbody></table></div>';
-}
-async function editMasuk(id) {
-  const { data: r } = await sb.from('barang_masuk').select('*').eq('id', id).single();
-  if (!r) { alert('Data tidak ditemukan'); return; }
-  const dariSP = String(r.keterangan || '').startsWith('Ambil dari stok pendukung');
-  const tgl = prompt('Tanggal (YYYY-MM-DD):', r.tanggal); if (tgl === null) return;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(tgl.trim())) { alert('Format tanggal salah'); return; }
-  let qty = r.qty;
-  if (dariSP) alert('Jumlah tidak bisa diubah karena berasal dari Stok Pendukung. Jika salah, Hapus lalu ambil ulang.');
-  else { const q = prompt('Jumlah masuk:', r.qty); if (q === null) return; qty = parseInt(q); if (!qty || qty <= 0) { alert('Jumlah tidak valid'); return; } }
-  const ket = prompt('Keterangan:', r.keterangan || ''); if (ket === null) return;
-  let ketF = ket.trim(); const tag = (String(r.keterangan || '').match(/^\[📄[^\]]*\]/) || [''])[0];
-  if (tag && !ketF.startsWith('[📄')) ketF = (tag + ' ' + ketF).trim(); // baris sheet tetap ditandai bahan mentah
-  const { error } = await sb.from('barang_masuk').update({ tanggal: tgl.trim(), qty, keterangan: ketF }).eq('id', id);
-  if (error) { alert('❌ ' + error.message); return; }
-  if (tgl.trim() !== r.tanggal) { // best-effort: samakan tanggal terima di tracking bila cocok tepat satu
-    try { const mi = (await sb.from('material_inbound').select('id').eq('pi_detail_id', r.detail_id).eq('tanggal_terima', r.tanggal)).data || [];
-      if (mi.length === 1) await sb.from('material_inbound').update({ tanggal_terima: tgl.trim() }).eq('id', mi[0].id); } catch (x) {}
-  }
-  addLog('EDIT BARANG MASUK', `#${id} qty ${r.qty}→${qty}, tgl ${r.tanggal}→${tgl.trim()}`);
-  showToast('Perubahan tersimpan' + (qty !== r.qty ? ' (stok ikut berubah; data QC/Tracking tidak ikut diubah)' : ''), 'success');
-  await onItemChange(); await loadRiwayatSemua();
-}
+    <!-- ===== PAGE 5: STOK (Leader) ===== -->
+    <div id="page5" class="page">
+        <div class="card">
+            <h2>📊 STOK KERTAS SIAP PAKAI</h2>
+            <input type="text" id="stSearch" placeholder="Cari size / jenis..." style="margin-bottom:10px;">
+            <div style="overflow-x:auto;">
+                <table><thead><tr><th>Jenis</th><th>WM</th><th>Size</th><th>GSM</th><th>Leaves</th><th>Stok (bundle)</th></tr></thead>
+                <tbody id="stokBody"></tbody></table>
+            </div>
+        </div>
+        <div class="card">
+            <h2>➕ CATAT STOK</h2>
+            <label>Jenis Mutasi</label>
+            <select id="stTipe">
+                <option value="MASUK_PRODUKSI">Masuk - hasil produksi (stok)</option>
+                <option value="MASUK_AWAL">Masuk - stok awal / hitung fisik pertama</option>
+                <option value="KOREKSI_TAMBAH">Koreksi tambah (wajib alasan)</option>
+                <option value="KOREKSI_KURANG">Koreksi kurang (wajib alasan)</option>
+            </select>
+            <label>🔗 Isi otomatis dari PI (opsional)</label><select id="stPiItem"></select>
+            <label>🧻 Jenis Kertas</label><select id="stJenis"></select>
+            <label>💧 Watermark</label><select id="stWm"></select>
+            <label>📏 Size Kertas</label><select id="stSize"></select>
+            <div class="row-2">
+                <div><label>📄 GSM</label><select id="stGsm"></select></div>
+                <div><label>📑 Leaves/Bundle</label><select id="stLeaves"></select></div>
+            </div>
+            <label>Qty (bundles)</label><input type="number" id="stQty" step="1" min="1">
+            <label>Catatan / alasan</label><input type="text" id="stCatatan" placeholder="Wajib untuk koreksi">
+            <button id="stSimpanBtn">💾 Simpan Mutasi Stok</button>
+        </div>
+        <div class="card">
+            <h2>🧾 RIWAYAT MUTASI STOK (200 terakhir)</h2>
+            <div style="overflow-x:auto;">
+                <table><thead><tr><th>Waktu</th><th>Tipe</th><th>Spesifikasi</th><th>Qty</th><th>PI</th><th>Oleh</th><th>Catatan</th><th></th></tr></thead>
+                <tbody id="mutasiBody"></tbody></table>
+            </div>
+        </div>
+    </div>
 
-/* ===== Cegah data tracking yatim saat riwayat Barang Masuk dihapus ===== */
-let simpanBusy = false;
-async function hapusTrackingTerkait(row) {
-  try {
-    if (!row || String(row.keterangan || '').startsWith('Hasil diecut') || String(row.keterangan || '').startsWith('Ambil dari stok pendukung')) return;
-    const { data } = await sb.from('material_inbound').select('*').eq('pi_detail_id', row.detail_id).eq('tanggal_terima', row.tanggal);
-    const cocok = (data || []).filter(m => Number(m.qty_sheet || 0) * Number(m.up_per_sheet || 1) === Number(row.qty) || Number(m.qty_masuk) === Number(row.qty));
-    if (!cocok.length) return;
-    const m = cocok.sort((a, b) => b.id - a.id)[0];
-    if (m.status && m.status !== 'DITERIMA' && !confirm('Barang ini sudah masuk proses Tracking (status ' + m.status + ').\n\nIkut hapus juga data Tracking, QC, dan Diecut-nya?\n\nOK = hapus semua, Batal = biarkan di Tracking.')) return;
-    await sb.from('ng_tracking').delete().eq('material_inbound_id', m.id);
-    await sb.from('qc_inspection').delete().eq('material_inbound_id', m.id);
-    await sb.from('diecut_process').delete().eq('material_inbound_id', m.id);
-    await sb.from('production_send').delete().eq('material_inbound_id', m.id);
-    await sb.from('material_inbound').delete().eq('id', m.id);
-    showToast('Data Tracking terkait ikut dihapus', 'info');
-  } catch (e) { console.warn('hapusTrackingTerkait', e); }
-}
+    <!-- ===== PAGE 6: MASTER (Admin & Leader) ===== -->
+    <div id="page6" class="page">
+        <div class="card">
+            <h2>📄 MASTER NO. PI</h2>
+            <div id="mpGpNote" class="note" style="display:none">✅ Data PI kini diambil dari menu <b>Input PI</b>. Master PI otomatis terbentuk saat Permintaan Kertas dibuat. Di sini Anda hanya mengelola/menutup PI yang sudah berjalan.</div>
+            <div id="mpForm">
+            <div class="note">Pilih PI dari dropdown (hindari salah ketik). Untuk PI baru pilih "➕ PI baru". Salah input? Pakai tombol ✏️ Edit di daftar bawah.</div>
+            <label>📄 PI</label>
+            <select id="mpPilih"></select>
+            <div id="mpNoWrap">
+                <label>No. PI baru</label>
+                <input type="text" id="mpNo" placeholder="PI-001" autocomplete="off">
+                <div id="mpHint" class="hint"></div>
+            </div>
+            <div class="row-2">
+                <div><label>📅 Tgl PI turun</label><input type="date" id="mpTgl"></div>
+                <div><label>🏷️ Brand</label><input type="text" id="mpBrand" list="brandList" placeholder="RONSON" autocomplete="off"></div>
+            </div>
+            <datalist id="brandList"></datalist>
+            <label>🧻 Jenis Kertas</label><select id="mpJenis"></select>
+            <label>💧 Watermark</label><select id="mpWm"></select>
+            <label>📏 Size Kertas</label><select id="mpSize"></select>
+            <div class="row-2">
+                <div><label>📄 GSM</label><select id="mpGsm"></select></div>
+                <div><label>📑 Leaves/Bundle</label><select id="mpLeaves"></select></div>
+            </div>
+            <label>📦 Qty PI (bundles)</label><input type="number" id="mpQty" step="1" min="1" placeholder="Contoh: 5000">
+            <button id="mpSimpanBtn">➕ Simpan item PI</button>
+            <button id="mpImporBtn" class="btn-reset" style="display:none;">📥 Impor PI dari riwayat timbang lama</button>
+            </div>
+            <h3 class="sec" style="margin-top:18px;">Daftar PI</h3>
+            <div class="search-row">
+                <input type="text" id="mpSearch" placeholder="Cari PI / Brand...">
+                <select id="mpFilter"><option value="AKTIF">PI berjalan</option><option value="SELESAI">PI selesai</option><option value="SEMUA">Semua</option></select>
+            </div>
+            <div id="mpList"></div>
+        </div>
+        <div class="card">
+            <h2>🧻 JENIS KERTAS</h2>
+            <div class="row-2">
+                <div><input type="text" id="mjNama" placeholder="Contoh: Hemp"></div>
+                <div style="flex:0 0 120px;"><button id="mjSimpanBtn" style="margin-top:0;">➕ Tambah</button></div>
+            </div>
+            <div id="mjList" style="margin-top:8px;"></div>
+        </div>
+        <div class="card">
+            <h2>💧 WATERMARK</h2>
+            <div class="note">Contoh: No WM, WM TRPC, SQUADAFUM. Watermark ikut menentukan spesifikasi kertas di PI, permintaan, stok, dan timbang.</div>
+            <div class="row-2">
+                <div><input type="text" id="mwNama" placeholder="Contoh: WM ABC"></div>
+                <div style="flex:0 0 120px;"><button id="mwSimpanBtn" style="margin-top:0;">➕ Tambah</button></div>
+            </div>
+            <div id="mwList" style="margin-top:8px;"></div>
+        </div>
+        <div class="card">
+            <h2>⚖️ SPESIFIKASI / BERAT BUNDLE TAMBAHAN</h2>
+            <div class="note">Untuk size/GSM/leaves atau jenis kertas yang belum ada di daftar bawaan. Isi berat 1 bundle dalam gram.</div>
+            <label>Size</label>
+            <input type="text" id="cbSize" list="sizeList" placeholder="Contoh: KS 54X97" autocomplete="off">
+            <datalist id="sizeList"></datalist>
+            <div class="row-2">
+                <div><label>GSM</label><input type="number" id="cbGsm" step="1"></div>
+                <div><label>Leaves/Bundle</label><input type="number" id="cbLeaves" step="1"></div>
+            </div>
+            <label>Berlaku untuk jenis</label><select id="cbJenis"></select>
+            <label>Berat 1 bundle (gram)</label><input type="number" id="cbGram" step="0.01">
+            <button id="cbSimpanBtn">💾 Simpan Spesifikasi</button>
+            <div style="overflow-x:auto;margin-top:12px;">
+                <table><thead><tr><th>Size</th><th>GSM</th><th>Leaves</th><th>Jenis</th><th>Gram</th><th></th></tr></thead>
+                <tbody id="cbBody"></tbody></table>
+            </div>
+        </div>
+    </div>
 
-async function init(){ await loadHalaman(); await loadTimbangan(); }
-NS.loadPiList = loadPiList;
-NS.toggleBentukMasuk = toggleBentukMasuk;
-NS.hitungTotalPcsMasuk = hitungTotalPcsMasuk;
-NS.onPiChange = onPiChange;
-NS.onItemChange = onItemChange;
-NS.filterHistory = filterHistory;
-NS.hapusHistory = hapusHistory;
-NS.simpanMasuk = simpanMasuk;
-NS.simpanMasuk_ = simpanMasuk_;
-NS.ambilDariStokPendukung = ambilDariStokPendukung;
-NS.exportHistory = exportHistory;
-NS.loadHalaman = loadHalaman;
-NS.loadTracking = loadTracking;
-NS.showDetail = showDetail;
-NS.deleteMaterial = deleteMaterial;
-NS.closeModal = closeModal;
-NS.goToQC = goToQC;
-NS.goToQC2 = goToQC2;
-NS.goToDiecut = goToDiecut;
-NS.goToSend = goToSend;
-NS.loadTimbangan = loadTimbangan;
-NS.terimaTimbangan = terimaTimbangan;
-NS.tutupTerima = tutupTerima;
-NS.simpanTerima = simpanTerima;
-NS.loadRiwayatSemua = loadRiwayatSemua;
-NS.editMasuk = editMasuk;
-NS.hapusTrackingTerkait = hapusTrackingTerkait;
-NS.mount = async function(host){
-  host.innerHTML = "<div class=\"gm-masuk\"><div id=\"gpMain\">" + "" + "</div><div id=\"detailModal\" class=\"modal\"><div class=\"modal-content\"><h3 id=\"detailTitle\">\ud83d\udccb Detail Barang Masuk</h3><div id=\"detailContent\"></div><div class=\"modal-footer\"><button class=\"btn-cancel\" onclick=\"GP.mods.masuk.closeModal('detailModal')\">Tutup</button></div></div></div></div>";
-  
-  await init();
-};
-})();
+    <!-- ===== PAGE 8: SERAH TERIMA ===== -->
+    <div id="page8" class="page">
+        <div class="card">
+            <h2>🧾 SERAH TERIMA (NOTA)</h2>
+            <div class="note">Semua nota tersimpan permanen di sini (jangan hilang): filter <b>Selesai / Disepakati</b> untuk riwayat serah terima. Alur: Leader menyiapkan box → timbang bersama (Admin input) → Admin membuat nota → kedua pihak setuju dengan PIN → cetak 2 rangkap (asli untuk Admin, copy untuk Leader).</div>
+            <div class="search-row">
+                <input type="text" id="ntSearch" placeholder="Cari No. dokumen / PI / Brand...">
+                <select id="ntFilter"><option value="SEMUA">Semua nota</option><option value="Menunggu">Menunggu persetujuan</option><option value="Disepakati">Selesai / Disepakati (riwayat)</option><option value="Dibatalkan">Dibatalkan</option></select>
+                <select id="ntPeriode"><option value="">Semua waktu</option><option value="0">Hari ini</option><option value="7">7 hari</option><option value="30">30 hari</option><option value="90">90 hari</option></select>
+                <select id="ntCetak"><option value="">Cetak: semua</option><option value="belum">🖨️ Belum dicetak</option><option value="sudah">✅ Sudah dicetak</option></select>
+            </div>
+            <div id="ntPills" class="pills"></div>
+            <div id="ntRingkas" class="hint"></div>
+            <div id="ntList"></div><div id="ntMore" style="text-align:center;margin:10px 0;"></div>
+        </div>
+    </div>
+
+    <!-- ===== PAGE 9: HITUNG ESTIMASI (Leader) ===== -->
+    <div id="page9" class="page">
+        <div class="card">
+            <h2>🧮 HITUNG ESTIMASI BOX</h2>
+            <div class="note">Alat bantu Leader: timbang beberapa box contoh, aplikasi menghitung bundle per box dan perkiraan jumlah box yang dibutuhkan. <b>Bukan data timbang resmi</b> (tidak disimpan sebagai riwayat), hanya untuk estimasi yang lebih akurat dibanding angka mesin guillotine.</div>
+            <label>📋 Untuk permintaan (opsional)</label>
+            <select id="lcPm"><option value="">— isi spesifikasi manual —</option></select>
+            <label>🧻 Jenis Kertas</label><select id="lcJenis"></select>
+            <label>💧 Watermark</label><select id="lcWm"></select>
+            <label>📏 Size Kertas</label><select id="lcSize"></select>
+            <div class="row-2">
+                <div><label>📄 GSM</label><select id="lcGsm"></select></div>
+                <div><label>📑 Leaves/Bundle</label><select id="lcLeaves"></select></div>
+            </div>
+            <label>🎯 Target (bundles)</label><input type="number" id="lcTarget" step="1" min="1" placeholder="Qty yang diminta">
+            <div class="row-2">
+                <div><label>📦 Jenis Box</label><select id="lcBox"><option value="White">White (0.90 kg)</option><option value="White New">White New (0.80 kg)</option><option value="Grey">Grey (1.25 kg)</option><option value="Green Jumbo">Green Jumbo (3.80 kg)</option></select></div>
+                <div><label>📚 Layer</label><input type="number" id="lcLayer" step="1" min="0" value="0"></div>
+            </div>
+            <label>⚖️ Berat 1 box contoh (kg)</label>
+            <input type="number" id="lcBerat" step="0.01" inputmode="decimal" placeholder="Contoh: 7.50">
+            <button id="lcTambahBtn">➕ Tambah box contoh</button>
+            <div id="lcHasil" class="prog" style="display:none"></div>
+            <div style="overflow-x:auto;margin-top:8px;"><table><thead><tr><th>#</th><th>Timbang (kg)</th><th>Bundles</th></tr></thead><tbody id="lcRows"></tbody></table></div>
+            <div class="acts" style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="mini" id="lcPakaiBtn" style="background:#166534">✅ Pakai untuk estimasi permintaan ini</button>
+                <button class="mini" id="lcUndoBtn" style="background:#64748b">↩ Hapus terakhir</button>
+                <button class="mini" id="lcResetBtn" style="background:#ef4444">🗑️ Kosongkan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== PAGE 7: LOG ===== -->
+    <div id="page7" class="page">
+        <div class="card">
+            <h2>📋 LOG AKTIVITAS (200 terakhir)</h2>
+            <input type="text" id="logSearch" placeholder="Cari pengguna / aksi / detail..." style="margin-bottom:10px;">
+            <div style="overflow-x:auto;">
+                <table><thead><tr><th>Waktu</th><th>Pengguna</th><th>Aksi</th><th>Detail</th></tr></thead>
+                <tbody id="logBody"></tbody></table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Dialog umum -->
+<div id="dlgModal" class="modal">
+    <div class="modal-content">
+        <h3 id="dlgTitle"></h3>
+        <div id="dlgInfo" style="font-size:.8rem;margin-bottom:8px;line-height:1.5;"></div>
+        <div id="dlgQtyWrap"><label id="dlgQtyLabel"></label><input type="number" id="dlgQty" step="1"></div>
+        <div id="dlgQty2Wrap"><label id="dlgQty2Label"></label><input type="number" id="dlgQty2" step="1"></div>
+        <div id="dlgNoteWrap"><label id="dlgNoteLabel"></label><input type="text" id="dlgNote"></div>
+        <button id="dlgOk">OK</button>
+        <button id="dlgCancel" class="close-modal">Batal</button>
+    </div>
+</div>
+
+<!-- Persetujuan serah terima -->
+<div id="apvModal" class="modal">
+    <div class="modal-content">
+        <h3>✍️ Persetujuan Serah Terima</h3>
+        <div id="apvInfo" style="font-size:.8rem;line-height:1.5;margin-bottom:8px;"></div>
+        <label>Yang menyetujui</label><select id="apvUser"></select>
+        <label>PIN</label><input type="password" id="apvPin" inputmode="numeric" autocomplete="off">
+        <button id="apvOkBtn">✅ Setujui</button>
+        <button id="apvBatalBtn" class="close-modal">Batal</button>
+    </div>
+</div>
+
+<!-- Edit PI -->
+<div id="epModal" class="modal">
+    <div class="modal-content">
+        <h3>✏️ Edit PI</h3>
+        <div id="epInfo" class="hint" style="margin-bottom:6px;"></div>
+        <label>No. PI</label><input type="text" id="epNo" autocomplete="off">
+        <label>Brand</label><input type="text" id="epBrand" list="brandList" autocomplete="off">
+        <label>Tgl PI turun</label><input type="date" id="epTgl">
+        <button id="epSimpanBtn">💾 Simpan</button>
+        <button id="epBatalBtn" class="close-modal">Batal</button>
+    </div>
+</div>
+
+<!-- Edit item PI -->
+<div id="eiModal" class="modal">
+    <div class="modal-content">
+        <h3>✏️ Edit item kertas PI</h3>
+        <div id="eiInfo" class="hint" style="margin-bottom:6px;"></div>
+        <label>🧻 Jenis</label><select id="eiJenis"></select>
+        <label>💧 Watermark</label><select id="eiWm"></select>
+        <label>📏 Size</label><select id="eiSize"></select>
+        <div class="row-2">
+            <div><label>📄 GSM</label><select id="eiGsm"></select></div>
+            <div><label>📑 Leaves</label><select id="eiLeaves"></select></div>
+        </div>
+        <label>📦 Qty PI (bundles)</label><input type="number" id="eiQty" step="1" min="1">
+        <button id="eiSimpanBtn">💾 Simpan</button>
+        <button id="eiBatalBtn" class="close-modal">Batal</button>
+    </div>
+</div>
+
+<!-- Notifikasi -->
+<div id="notifModal" class="modal">
+    <div class="modal-content">
+        <h3>🔔 Notifikasi</h3>
+        <div id="notifIzin" class="hint" style="margin-bottom:6px;line-height:1.5;"></div>
+        <div id="notifList"></div>
+        <button id="notifIzinBtn" style="background:#f59e0b">🔔 Aktifkan notifikasi di HP ini</button>
+        <button id="notifTutupBtn" class="close-modal">Tutup</button>
+    </div>
+</div>
+
+<!-- Ganti PIN -->
+<div id="pinModal" class="modal">
+    <div class="modal-content">
+        <h3>🔑 Ganti PIN</h3>
+        <label>PIN lama</label><input type="password" id="pinLama" inputmode="numeric">
+        <label>PIN baru (min. 4 karakter)</label><input type="password" id="pinBaru" inputmode="numeric">
+        <label>Ulangi PIN baru</label><input type="password" id="pinBaru2" inputmode="numeric">
+        <button id="pinSimpanBtn">💾 Simpan PIN</button>
+        <button id="pinBatalBtn" class="close-modal">Batal</button>
+    </div>
+</div>
+
+<script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+
+<div id="cetakModal" class="modal">
+    <div class="modal-content">
+        <h3>🖨️ CETAK SERAH TERIMA PRODUKSI</h3>
+        <div class="serah-terima-form">
+            <h4>✍️ DATA SERAH TERIMA</h4>
+            <div class="row-2">
+                <div><label>👤 PENGIRIM (Gudang)</label><input type="text" id="pengirimNama" placeholder="Nama lengkap" value="Admin Gudang"></div>
+                <div><label>👤 PENERIMA (Produksi)</label><input type="text" id="penerimaNama" placeholder="Nama lengkap" value="Admin Produksi"></div>
+            </div>
+            <div class="row-2">
+                <div><label>📅 Tgl Serah Terima</label><input type="date" id="tglSerahTerima"></div>
+                <div><label>⏰ Jam Serah Terima</label><input type="time" id="jamSerahTerima"></div>
+            </div>
+            <div class="row-2">
+                <div><label>📍 Lokasi / Line Produksi</label><input type="text" id="lokasiProduksi" placeholder="Contoh: Line A, Gudang 1"></div>
+                <div><label>✅ KONDISI BARANG</label><select id="kondisiBarang">
+                    <option value="Baik">✓ Baik</option>
+                    <option value="Rusak Ringan">⚠️ Rusak Ringan</option>
+                    <option value="Rusak Berat">❌ Rusak Berat</option>
+                </select></div>
+            </div>
+            <div><label>📝 CATATAN TAMBAHAN</label><input type="text" id="catatanTambahan" placeholder="Contoh: Hati-hati saat handling, dll"></div>
+        </div>
+        <div class="cetak-option">
+            <label>Pilih Data yang Dicetak:</label>
+            <select id="cetakMetode">
+                <option value="pi">📦 Cetak per No. PI</option>
+                <option value="brand">🏷️ Cetak per Brand</option>
+                <option value="tanggal">📅 Cetak per Rentang Tanggal</option>
+                <option value="checklist">✅ Cetak yang di-checklist</option>
+                <option value="semua">📄 Cetak Semua Data</option>
+            </select>
+        </div>
+        <div id="cetakPoInput" class="cetak-option"><label>Masukkan No. PI:</label><input type="text" id="cetakPoValue" placeholder="Contoh: PI-001"></div>
+        <div id="cetakBrandInput" class="cetak-option" style="display:none;"><label>Masukkan Brand:</label><input type="text" id="cetakBrandValue" placeholder="Contoh: RONSON"></div>
+        <div id="cetakTanggalInput" class="cetak-option" style="display:none;"><label>Rentang Tanggal:</label><input type="date" id="cetakTglAwal"> s/d <input type="date" id="cetakTglAkhir"></div>
+        <button id="prosesCetakBtn">✅ Proses Cetak Serah Terima</button>
+        <button id="closeCetakModalBtn" class="close-modal">❌ Batal</button>
+    </div>
+</div>
+
+<div id="editModal" class="modal">
+    <div class="modal-content" style="max-height:92vh;overflow-y:auto;">
+        <h3>✏️ Edit Data Timbang</h3>
+        <div id="editInfo" class="hint" style="margin-bottom:6px;line-height:1.5;"></div>
+        <label>Tanggal</label><input type="date" id="editTanggal">
+        <label>No. PI</label><select id="editNoPo"></select>
+        <label>Brand</label><input type="text" id="editBrand" list="brandList" autocomplete="off">
+        <label>Jenis Kertas</label><select id="editJenis"></select>
+        <label>Watermark</label><select id="editWm"></select>
+        <label>Size Kertas</label><select id="editSize"></select>
+        <div class="row-2">
+            <div><label>GSM</label><select id="editGsm"></select></div>
+            <div><label>Leaves/Bundle</label><select id="editLeaves"></select></div>
+        </div>
+        <label>Jenis Box</label>
+        <select id="editBox">
+            <option value="White">White (0.90 kg)</option>
+            <option value="White New">White New (0.80 kg)</option>
+            <option value="Grey">Grey (1.25 kg)</option>
+            <option value="Green Jumbo">Green Jumbo (3.80 kg)</option>
+        </select>
+        <div class="row-2">
+            <div><label>Jumlah Layer</label><input type="number" id="editLayer" step="1" min="0"></div>
+            <div><label>Berat TIMBANG (kg)</label><input type="number" id="editBerat" step="0.01" inputmode="decimal"></div>
+        </div>
+        <div id="editHasil" class="hint ok" style="font-size:.85rem;margin-top:8px;line-height:1.5;"></div>
+        <button id="saveEditBtn">💾 Simpan Perubahan</button>
+        <button id="closeModalBtn" class="close-modal">❌ Batal</button>
+    </div>
+</div>
+
+<div id="cetakBarcodeModal" class="modal">
+    <div class="modal-content">
+        <h3>📱 CETAK BARCODE</h3>
+        <div class="cetak-option">
+            <label>Pilih Data yang Dicetak:</label>
+            <select id="cetakBarcodeMetode">
+                <option value="pi">📦 Cetak per No. PI</option>
+                <option value="brand">🏷️ Cetak per Brand</option>
+                <option value="tanggal">📅 Cetak per Rentang Tanggal</option>
+                <option value="checklist">✅ Cetak yang di-checklist</option>
+                <option value="semua">📄 Cetak Semua Data</option>
+            </select>
+        </div>
+        <div id="cetakBarcodePoInput" class="cetak-option"><label>Masukkan No. PI:</label><input type="text" id="cetakBarcodePoValue" placeholder="Contoh: PI-001"></div>
+        <div id="cetakBarcodeBrandInput" class="cetak-option" style="display:none;"><label>Masukkan Brand:</label><input type="text" id="cetakBarcodeBrandValue" placeholder="Contoh: RONSON"></div>
+        <div id="cetakBarcodeTanggalInput" class="cetak-option" style="display:none;"><label>Rentang Tanggal:</label><input type="date" id="cetakBarcodeTglAwal"> s/d <input type="date" id="cetakBarcodeTglAkhir"></div>
+        <div class="cetak-option">
+            <label>Ukuran QR Code:</label>
+            <select id="barcodeUkuran">
+                <option value="small">Kecil</option>
+                <option value="medium" selected>Sedang</option>
+                <option value="large">Besar</option>
+            </select>
+        </div>
+        <div class="cetak-option">
+            <label>Informasi yang Ditampilkan:</label>
+            <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:5px;">
+                <label style="font-weight:normal; margin:0;"><input type="checkbox" id="barcodeTampilPI" checked> No. PI</label>
+                <label style="font-weight:normal; margin:0;"><input type="checkbox" id="barcodeTampilBrand" checked> Brand</label>
+                <label style="font-weight:normal; margin:0;"><input type="checkbox" id="barcodeTampilSize" checked> Size</label>
+                <label style="font-weight:normal; margin:0;"><input type="checkbox" id="barcodeTampilBundles" checked> Bundles</label>
+                <label style="font-weight:normal; margin:0;"><input type="checkbox" id="barcodeTampilTanggal"> Tanggal</label>
+            </div>
+        </div>
+        <button id="prosesCetakBarcodeBtn">✅ Cetak Barcode</button>
+        <button id="closeCetakBarcodeModalBtn" class="close-modal">❌ Batal</button>
+    </div>
+</div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/koneksi-gudang.js?v=9.63"></script>
+<script src="js/gudang/qc.js?v=9.63"></script>
+<script src="js/gudang/diecut.js?v=9.63"></script>
+<script src="js/gudang/dash.js?v=9.63"></script>
+<script src="js/gudang/perm.js?v=9.63"></script>
+<script src="js/gudang/pi.js?v=9.63"></script>
+<script src="js/gudang/masuk.js?v=9.63"></script>
+<script src="js/gudang/ret.js?v=9.63"></script>
+<script src="js/gudang/users.js?v=9.63"></script>
+<script src="js/gudang/keluar.js?v=9.63"></script>
+<script src="js/gudang/hasil.js?v=9.63"></script>
+<script src="js/gudang/track.js?v=9.63"></script>
+<script src="js/gudang/sp.js?v=9.63"></script>
+<script src="js/cari-dropdown.js?v=9.63"></script>
+<script src="js/timbangan.js?v=9.63"></script>
+<script>
+/* Pemeriksa file: muncul peringatan bila css/js tidak ikut terbaca */
+window.addEventListener('load', function () {
+  var ov = document.getElementById('loginOverlay');
+  var cssOk = ov && getComputedStyle(ov).position === 'fixed';
+  var jsOk = !!(window.GP && window.GP.mods && window.GP.mods.qc && window.GP.mods.keluar);
+  if (cssOk && jsOk) return;
+  var d = document.createElement('div');
+  d.setAttribute('style', 'position:fixed;left:0;right:0;top:0;z-index:99999;background:#fee2e2;color:#7f1d1d;border-bottom:3px solid #dc2626;padding:12px 16px;font:14px Arial,sans-serif');
+  d.innerHTML = '<b>File aplikasi tidak lengkap.</b> ' + (cssOk ? '' : 'Folder <b>css</b> tidak terbaca. ') + (jsOk ? '' : 'Folder <b>js</b> tidak terbaca. ') +
+    'Penyebab umum: (1) folder css/js/assets belum ikut diunggah ke GitHub, atau (2) index.html dibuka langsung dari dalam file zip. Ekstrak zip dulu, lalu unggah SELURUH isinya. Cek nama folder di GitHub harus persis: <b>css</b>, <b>js</b>, <b>assets</b> (huruf kecil).';
+  document.body.appendChild(d);
+});
+</script>
+</body>
+</html>
