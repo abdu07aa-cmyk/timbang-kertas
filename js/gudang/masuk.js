@@ -892,7 +892,7 @@ async function loadTimbangan(diam) {
     sudah = new Set((mi || []).map(x => x.surat_jalan));
   }
   tbRows = (notas || []).filter(n => !sudah.has(n.no_dokumen));
-  if (!tbAutoT) tbAutoT = setInterval(() => { if (!document.getElementById('tbCard')) { clearInterval(tbAutoT); tbAutoT = null; tbJml = null; return; } if (!document.hidden) loadTimbangan(true); }, 12000);
+  if (!tbAutoT) tbAutoT = setInterval(() => { if (!document.getElementById('tbCard')) { clearInterval(tbAutoT); tbAutoT = null; tbJml = null; return; } if (!document.hidden) loadTimbangan(true); }, 25000);
   if (tbJml !== null && tbRows.length > tbJml && typeof GP.toast === 'function') GP.toast('🔔 Ada kertas baru dari Timbangan siap diterima (' + tbRows.length + ')', 'success');
   tbJml = tbRows.length;
   // info tambahan: nota yang masih Menunggu persetujuan (belum bisa diterima) & yang sudah pernah diterima
