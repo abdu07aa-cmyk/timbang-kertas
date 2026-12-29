@@ -1141,7 +1141,7 @@ function autoMulai() {
             if (isAdminUser && baru.length) { showToast('🔔 ' + baru.length + ' permintaan baru masuk' + (baru[0] ? ' (' + baru[0].no_pi + ')' : ''), 'success'); }
             else if (ubah.length) { showToast('🔄 ' + ubah.length + ' permintaan berubah status', 'success'); }
         } catch (e) { } finally { autoBusy = false; }
-    }, 12000);
+    }, 25000);
 }
 
 async function init(){
