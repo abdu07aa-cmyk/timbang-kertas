@@ -839,9 +839,9 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
             const ov = document.createElement('div');
             ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:12px;';
             const tg = x => fmtWaktu(x.processed_at).split(',')[0];
-            const brs = x => { const ci = sudahCetak(x); return `<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border:1px solid #e2e8f0;border-radius:8px;margin:0 0 5px;font-weight:normal;"><input type="checkbox" data-id="${x.id}" data-pi="${esc(x.no_pi)}" style="margin-top:3px;width:auto;"><span style="font-size:13px"><b>${esc(x.jenis || '-')}</b> · ${fmt(x.qty_diberikan)}<br><small style="color:#475569">serah ${tg(x)}${ci ? ' · <span style="color:#b45309">sudah dicetak</span>' : ' · belum dicetak'}</small></span></label>`; };
+            const brs = x => { const ci = sudahCetak(x); return `<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border:1px solid #e2e8f0;border-radius:8px;margin:0 0 5px;font-weight:normal;"><input type="checkbox" data-id="${x.id}" data-pi="${esc(x.no_pi)}" style="margin-top:3px;width:auto;"><span style="font-size:13px"><b>${esc(x.jenis || '-')}</b> · ${fmt(x.qty_diberikan)}<br><small style="color:#475569">serah ${tg(x)}${x.requested_by && x.requested_by !== r.requested_by ? ' · peminta: ' + esc(namaPendek(x.requested_by)) : ''}${ci ? ' · <span style="color:#b45309">sudah dicetak</span>' : ' · belum dicetak'}</small></span></label>`; };
             const pis = [...new Set(kand.map(x => x.no_pi))];
-            const kini = `<div style="padding:8px;background:#eff6ff;border-radius:8px;margin-bottom:8px;font-size:13px">✔ <b>Sudah termasuk (${g.length} item)</b>: PI ${esc(r.no_pi)} · ${esc(g.map(x => x.jenis).filter(Boolean).slice(0, 4).join(', '))}${g.length > 4 ? ' …' : ''}</div>`;
+            const kini = `<div style="padding:8px;background:#eff6ff;border-radius:8px;margin-bottom:8px;font-size:13px">✔ <b>Sudah termasuk (${g.length} item)</b>: PI ${esc(r.no_pi)} · ${esc(g.map(x => x.jenis).filter(Boolean).slice(0, 4).join(', '))}${g.length > 4 ? ' …' : ''}<br><small style="color:#475569">Item lain dari PI ini sudah dicentang (termasuk yang pernah dicetak). Tambahkan PI lain di bawah bila perlu.</small></div>`;
             const daftar = pis.map(p => `<div style="margin-bottom:8px"><label style="display:flex;gap:8px;align-items:center;font-weight:bold;background:#f1f5f9;padding:6px 8px;border-radius:8px;margin:0 0 5px;"><input type="checkbox" class="cgPi" data-pi="${esc(p)}" style="width:auto;"> PI ${esc(p)} <small style="font-weight:normal;color:#64748b">(pilih semua)</small></label>${kand.filter(x => x.no_pi === p).map(brs).join('')}</div>`).join('');
             ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:480px;width:100%;max-height:92vh;overflow:auto;padding:16px;"><h3 style="margin:0 0 6px">🖨️ Gabungkan ke satu nota</h3><div style="font-size:13px;color:#334155;margin-bottom:8px">Centang item yang mau <b>digabung</b> dalam 1 nota supaya hemat kertas. Boleh beda PI. Tidak dicentang = tidak ikut.</div>${kini}<div style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap"><button type="button" id="cgBelum" style="width:auto;padding:5px 10px;font-size:12px;background:#e0f2fe;color:#075985;border:0;border-radius:6px">Centang semua yang belum dicetak</button><button type="button" id="cgNol" style="width:auto;padding:5px 10px;font-size:12px;background:#e2e8f0;border:0;border-radius:6px">Kosongkan</button></div>${daftar}<div style="display:flex;gap:8px;margin-top:10px;position:sticky;bottom:0;background:#fff;padding-top:6px"><button type="button" id="cgOk" style="flex:2;background:#166534;color:#fff;border:0;border-radius:8px;padding:10px;font-weight:bold">🖨️ Lanjut cetak</button><button type="button" id="cgBatal" style="flex:1;background:#e2e8f0;border:0;border-radius:8px;padding:10px">Batal</button></div></div>`;
             document.body.appendChild(ov);
@@ -851,6 +851,8 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
             ov.querySelector('#cgBelum').onclick = () => items().forEach(i => { const x = kand.find(k => k.id === Number(i.dataset.id)); i.checked = !sudahCetak(x); });
             ov.querySelector('#cgNol').onclick = () => { items().forEach(i => i.checked = false); ov.querySelectorAll('.cgPi').forEach(c => c.checked = false); };
             ov.querySelector('#cgBatal').onclick = () => tutup(null);
+            items().forEach(i => { if (i.dataset.pi === r.no_pi) i.checked = true; });   // item lain dari PI yang sama langsung dicentang
+            ov.querySelectorAll('.cgPi').forEach(c => { if (c.dataset.pi === r.no_pi) c.checked = true; });
             ov.querySelector('#cgOk').onclick = () => { const ids = new Set(items().filter(i => i.checked).map(i => Number(i.dataset.id))); tutup(kand.filter(x => ids.has(x.id))); };
         });
     }
@@ -859,8 +861,10 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         let g = grupBukti(r);
         {   // pilih sendiri item mana saja yang mau digabung dalam satu nota (beda PI / beda hari / yang sudah dicetak pun boleh)
             const idG = new Set(g.map(x => x.id)), kHari0 = hariKey(r.processed_at);
-            const kand = allRequests.filter(x => x.status === 'SELESAI' && x.requested_by === r.requested_by && x.processed_at && !idG.has(x.id)
-                && ((x.no_pi === r.no_pi) || hariKey(x.processed_at) === kHari0)).sort((a, b) => String(a.no_pi).localeCompare(String(b.no_pi)) || a.id - b.id);
+            const hr = k => Date.UTC(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8)) / 864e5;
+            const kand = allRequests.filter(x => x.status === 'SELESAI' && x.processed_at && !idG.has(x.id)
+                && ((x.no_pi === r.no_pi) || Math.abs(hr(hariKey(x.processed_at)) - hr(kHari0)) <= 2))
+                .sort((a, b) => (a.no_pi === r.no_pi ? 0 : 1) - (b.no_pi === r.no_pi ? 0 : 1) || String(a.no_pi).localeCompare(String(b.no_pi)) || a.id - b.id);
             if (kand.length) {
                 const dipilih = await pilihGabung(r, g, kand);
                 if (!dipilih) return;
@@ -888,7 +892,9 @@ function fitNota(w){ try{ const d=w.document, hs=[...d.querySelectorAll('.hal')]
         const diterimaOleh = (g.find(x => x.diterima_oleh) || {}).diterima_oleh, diterimaAt = (g.find(x => x.diterima_at) || {}).diterima_at;
         /* nama penerima: kalau sama dengan penyerah (mis. permintaan dibuat/diterima dari akun Admin), tanyakan nama Leader Produksi yang sebenarnya */
         let namaTerima = namaPendek(diterimaOleh || r.requested_by);
-        if (namaTerima === namaPendek(r.processed_by)) {
+        const penerimaUnik = [...new Set(g.map(x => namaPendek(x.diterima_oleh || x.requested_by)).filter(Boolean))];
+        if (penerimaUnik.length > 1) namaTerima = penerimaUnik.join(' / ');
+        else if (namaTerima === namaPendek(r.processed_by)) {
             let simpan = ''; try { simpan = localStorage.getItem('gp_leader_prod') || ''; } catch (e) { }
             const jwb = prompt(`Penerima tercatat "${namaTerima}" (sama dengan penyerah).\nKetik nama Leader Produksi yang menerima barang (mis. wismo).\nKosongkan = tetap "${namaTerima}".`, simpan);
             if (jwb && jwb.trim()) { namaTerima = jwb.trim(); try { localStorage.setItem('gp_leader_prod', namaTerima); } catch (e) { } }
